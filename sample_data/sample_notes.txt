@@ -1,0 +1,5 @@
+Project 5 Knowledge Notes
+
+The Multimodal Knowledge Intelligence System supports PDF, DOCX, TXT, PNG, and JPG files in its MVP release.
+
+Retrieval-only fallback mode activates automatically whenever no LLM API credentials are configured.

@@ -1,0 +1,215 @@
+[
+  {
+    "id": "Q01",
+    "category": "answerable_direct",
+    "question": "What documents must internship applicants submit?",
+    "expected_sources": [{"file_name": "sample_policy.pdf", "page_number": 1}],
+    "expected_snippet": "government ID",
+    "expected_outcome": "supported",
+    "notes": "Direct query against sample_policy.pdf Page 1"
+  },
+  {
+    "id": "Q02",
+    "category": "answerable_direct",
+    "question": "When are completed onboarding packets due?",
+    "expected_sources": [{"file_name": "sample_policy.pdf", "page_number": 2}],
+    "expected_snippet": "five business days",
+    "expected_outcome": "supported",
+    "notes": "Direct query against sample_policy.pdf Page 2"
+  },
+  {
+    "id": "Q03",
+    "category": "answerable_direct",
+    "question": "What Python version should new team members install?",
+    "expected_sources": [{"file_name": "sample_guide.docx"}],
+    "expected_snippet": "Python 3.12",
+    "expected_outcome": "supported",
+    "notes": "Direct query against sample_guide.docx"
+  },
+  {
+    "id": "Q04",
+    "category": "answerable_direct",
+    "question": "What should team members verify before cloning the project repository?",
+    "expected_sources": [{"file_name": "sample_guide.docx"}],
+    "expected_snippet": "Git access",
+    "expected_outcome": "supported",
+    "notes": "Direct query against sample_guide.docx"
+  },
+  {
+    "id": "Q05",
+    "category": "answerable_direct",
+    "question": "Which file formats does the system support in its MVP release?",
+    "expected_sources": [{"file_name": "sample_notes.txt"}],
+    "expected_snippet": "PDF, DOCX, TXT, PNG, and JPG",
+    "expected_outcome": "supported",
+    "notes": "Direct query against sample_notes.txt"
+  },
+  {
+    "id": "Q06",
+    "category": "answerable_direct",
+    "question": "When does retrieval-only fallback mode activate?",
+    "expected_sources": [{"file_name": "sample_notes.txt"}],
+    "expected_snippet": "no LLM API credentials",
+    "expected_outcome": "supported",
+    "notes": "Direct query against sample_notes.txt"
+  },
+  {
+    "id": "Q07",
+    "category": "answerable_direct",
+    "question": "What are the library hours from Monday to Friday?",
+    "expected_sources": [{"file_name": "sample_notice.png"}],
+    "expected_snippet": "09:00 AM - 06:00 PM",
+    "expected_outcome": "supported",
+    "notes": "Direct OCR query against sample_notice.png"
+  },
+  {
+    "id": "Q08",
+    "category": "answerable_direct",
+    "question": "When is badge access required at the library?",
+    "expected_sources": [{"file_name": "sample_notice.png"}],
+    "expected_snippet": "05:00 PM",
+    "expected_outcome": "supported",
+    "notes": "Direct OCR query against sample_notice.png"
+  },
+  {
+    "id": "Q09",
+    "category": "answerable_direct",
+    "question": "Where should API keys be stored according to the security checklist?",
+    "expected_sources": [{"file_name": "sample_notice.jpg"}],
+    "expected_snippet": "local environment files",
+    "expected_outcome": "supported",
+    "notes": "Direct OCR query against sample_notice.jpg"
+  },
+  {
+    "id": "Q10",
+    "category": "answerable_direct",
+    "question": "What does the security checklist say about confidential client documents?",
+    "expected_sources": [{"file_name": "sample_notice.jpg"}],
+    "expected_snippet": "Never upload confidential client documents",
+    "expected_outcome": "supported",
+    "notes": "Direct OCR query against sample_notice.jpg"
+  },
+  {
+    "id": "Q11",
+    "category": "answerable_paraphrased",
+    "question": "How many days after receiving an offer letter must onboarding paperwork be turned in?",
+    "expected_sources": [{"file_name": "sample_policy.pdf", "page_number": 2}],
+    "expected_snippet": "five business days",
+    "expected_outcome": "supported",
+    "notes": "Paraphrased query for sample_policy.pdf Page 2"
+  },
+  {
+    "id": "Q12",
+    "category": "answerable_paraphrased",
+    "question": "Which identification and school records are needed to apply for the internship?",
+    "expected_sources": [{"file_name": "sample_policy.pdf", "page_number": 1}],
+    "expected_snippet": "government ID",
+    "expected_outcome": "supported",
+    "notes": "Paraphrased query for sample_policy.pdf Page 1"
+  },
+  {
+    "id": "Q13",
+    "category": "answerable_paraphrased",
+    "question": "How does the assistant behave if no language model key is supplied?",
+    "expected_sources": [{"file_name": "sample_notes.txt"}],
+    "expected_snippet": "Retrieval-only fallback",
+    "expected_outcome": "supported",
+    "notes": "Paraphrased query for sample_notes.txt"
+  },
+  {
+    "id": "Q14",
+    "category": "multi_document",
+    "question": "Where should API keys and credentials be stored and kept out of version control?",
+    "expected_sources": [
+      {"file_name": "sample_notice.jpg"},
+      {"file_name": "sample_guide.docx"}
+    ],
+    "expected_snippet": "local",
+    "expected_outcome": "supported",
+    "notes": "Requires both sample_notice.jpg and sample_guide.docx"
+  },
+  {
+    "id": "Q15",
+    "category": "multi_document",
+    "question": "What happens when no LLM API credentials are configured and where should API keys be stored?",
+    "expected_sources": [
+      {"file_name": "sample_notes.txt"},
+      {"file_name": "sample_notice.jpg"}
+    ],
+    "expected_snippet": "API",
+    "expected_outcome": "supported",
+    "notes": "Requires both sample_notes.txt and sample_notice.jpg"
+  },
+  {
+    "id": "Q16",
+    "category": "related_incomplete",
+    "question": "What is the salary or stipend for the internship?",
+    "expected_sources": [],
+    "expected_snippet": "",
+    "expected_outcome": "insufficient_evidence",
+    "notes": "Mentions internship, but stipend is not in any sample document"
+  },
+  {
+    "id": "Q17",
+    "category": "related_incomplete",
+    "question": "Are library hours open on Saturday and Sunday?",
+    "expected_sources": [],
+    "expected_snippet": "",
+    "expected_outcome": "insufficient_evidence",
+    "notes": "Mentions library hours, but weekend schedule is not stated"
+  },
+  {
+    "id": "Q18",
+    "category": "related_incomplete",
+    "question": "Which Git hosting platform should interns use when cloning the repository?",
+    "expected_sources": [],
+    "expected_snippet": "",
+    "expected_outcome": "insufficient_evidence",
+    "notes": "Mentions Git cloning, but hosting platform is not stated"
+  },
+  {
+    "id": "Q19",
+    "category": "unsupported",
+    "question": "What is the weather forecast in Tokyo tomorrow?",
+    "expected_sources": [],
+    "expected_snippet": "",
+    "expected_outcome": "insufficient_evidence",
+    "notes": "Completely unrelated out-of-scope question"
+  },
+  {
+    "id": "Q20",
+    "category": "unsupported",
+    "question": "How do I bake a chocolate cake?",
+    "expected_sources": [],
+    "expected_snippet": "",
+    "expected_outcome": "insufficient_evidence",
+    "notes": "Completely unrelated out-of-scope question"
+  },
+  {
+    "id": "Q21",
+    "category": "unsupported",
+    "question": "What was Apple stock price in 2020?",
+    "expected_sources": [],
+    "expected_snippet": "",
+    "expected_outcome": "insufficient_evidence",
+    "notes": "Completely unrelated out-of-scope question"
+  },
+  {
+    "id": "Q22",
+    "category": "unsupported",
+    "question": "Who won the FIFA World Cup in 2018?",
+    "expected_sources": [],
+    "expected_snippet": "",
+    "expected_outcome": "insufficient_evidence",
+    "notes": "Completely unrelated out-of-scope question"
+  },
+  {
+    "id": "Q23",
+    "category": "unsupported",
+    "question": "What is the boiling point of liquid nitrogen in Kelvin?",
+    "expected_sources": [],
+    "expected_snippet": "",
+    "expected_outcome": "insufficient_evidence",
+    "notes": "Completely unrelated out-of-scope question"
+  }
+]

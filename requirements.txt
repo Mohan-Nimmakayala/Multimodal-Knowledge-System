@@ -1,0 +1,9 @@
+streamlit>=1.68.0
+python-dotenv>=1.2.4
+pymupdf>=2.2
+python-docx>=1.2.0
+pytesseract>=0.3.13
+Pillow>=13.0.0
+sentence-transformers>=6.3.0
+chromadb>=1.5.9
+requests>=2.34.2
