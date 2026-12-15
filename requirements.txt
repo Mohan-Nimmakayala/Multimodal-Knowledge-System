@@ -6,4 +6,5 @@ pytesseract>=0.3.13
 Pillow>=13.0.0
 sentence-transformers>=6.3.0
 chromadb>=1.5.9
+bm25s>=0.3.17
 requests>=2.34.2

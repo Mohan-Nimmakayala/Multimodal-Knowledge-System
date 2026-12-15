@@ -1,0 +1,98 @@
+[
+  {
+    "id": "MM01",
+    "category": "diagram_summary",
+    "question": "Explain how Graph RAG works in simple way.",
+    "expected_image": "e4d255e1-536e-4f66-ab48-e8baa1bdd4a4_2484x3002.png",
+    "expected_region": "Graph RAG",
+    "expected_elements": [
+      "Query classification",
+      "Context augmentation",
+      "Knowledge graph",
+      "Community reports"
+    ],
+    "expected_behaviour": "Retrieves infographic visual analysis and explains Graph RAG workflow in prose/numbered steps citing [C1].",
+    "expected_citation": "e4d255e1-536e-4f66-ab48-e8baa1bdd4a4_2484x3002.png"
+  },
+  {
+    "id": "MM02",
+    "category": "comparison",
+    "question": "What is the difference between RAG and Graph RAG?",
+    "expected_image": "e4d255e1-536e-4f66-ab48-e8baa1bdd4a4_2484x3002.png",
+    "expected_region": "RAG & Graph RAG",
+    "expected_elements": [
+      "Vector database",
+      "Knowledge graph",
+      "Community reports"
+    ],
+    "expected_behaviour": "Returns compact Markdown comparison table grounded in infographic evidence citing [C1].",
+    "expected_citation": "e4d255e1-536e-4f66-ab48-e8baa1bdd4a4_2484x3002.png"
+  },
+  {
+    "id": "MM03",
+    "category": "component_identification",
+    "question": "How does Graph RAG identify relevant entities?",
+    "expected_image": "e4d255e1-536e-4f66-ab48-e8baa1bdd4a4_2484x3002.png",
+    "expected_region": "Graph RAG",
+    "expected_elements": [
+      "Embedding model",
+      "Vector database",
+      "Knowledge graph"
+    ],
+    "expected_behaviour": "Retrieves infographic entity-linking/vector-matching evidence citing the infographic.",
+    "expected_citation": "e4d255e1-536e-4f66-ab48-e8baa1bdd4a4_2484x3002.png"
+  },
+  {
+    "id": "MM04",
+    "category": "relationship",
+    "question": "What is the purpose of the knowledge graph in this diagram?",
+    "expected_image": "e4d255e1-536e-4f66-ab48-e8baa1bdd4a4_2484x3002.png",
+    "expected_region": "Graph RAG",
+    "expected_elements": [
+      "entity linking",
+      "linked context",
+      "community analysis"
+    ],
+    "expected_behaviour": "Retrieves infographic knowledge-graph relationship evidence citing the infographic.",
+    "expected_citation": "e4d255e1-536e-4f66-ab48-e8baa1bdd4a4_2484x3002.png"
+  },
+  {
+    "id": "MM05",
+    "category": "flow_order",
+    "question": "How do community reports contribute to the final answer?",
+    "expected_image": "e4d255e1-536e-4f66-ab48-e8baa1bdd4a4_2484x3002.png",
+    "expected_region": "Graph RAG",
+    "expected_elements": [
+      "Community reports",
+      "LLM mapping",
+      "Filter low rated points",
+      "Final synthesis"
+    ],
+    "expected_behaviour": "Explains batch mapping, rating, filtering, and final synthesis citing the infographic.",
+    "expected_citation": "e4d255e1-536e-4f66-ab48-e8baa1bdd4a4_2484x3002.png"
+  },
+  {
+    "id": "MM06",
+    "category": "flow_order",
+    "question": "How does Agentic RAG decide whether to perform retrieval?",
+    "expected_image": "e4d255e1-536e-4f66-ab48-e8baa1bdd4a4_2484x3002.png",
+    "expected_region": "Agentic RAG",
+    "expected_elements": [
+      "Planning agent",
+      "Evaluator agent",
+      "Re-retrieve"
+    ],
+    "expected_behaviour": "Explains Planning agent retrieval decision and Evaluator agent re-retrieval loop citing the infographic.",
+    "expected_citation": "e4d255e1-536e-4f66-ab48-e8baa1bdd4a4_2484x3002.png"
+  },
+  {
+    "id": "MM07",
+    "category": "unsupported",
+    "question": "What is the weather forecast in Tokyo tomorrow?",
+    "expected_image": null,
+    "expected_region": null,
+    "expected_elements": [],
+    "expected_behaviour": "Returns insufficient_evidence with zero citations.",
+    "expected_citation": null
+  }
+]

@@ -211,5 +211,68 @@
     "expected_snippet": "",
     "expected_outcome": "insufficient_evidence",
     "notes": "Completely unrelated out-of-scope question"
+  },
+  {
+    "id": "Q24",
+    "category": "exact_term",
+    "question": "ConcurrentModificationException",
+    "expected_sources": [{"file_name": "500 interview java notes.pdf", "page_number": 61}],
+    "expected_snippet": "ConcurrentModificationException",
+    "expected_outcome": "supported",
+    "notes": "Exact Java exception identifier in 500 interview java notes.pdf Page 61"
+  },
+  {
+    "id": "Q25",
+    "category": "exact_term",
+    "question": "LinkedHashMap",
+    "expected_sources": [{"file_name": "500 interview java notes.pdf", "page_number": 59}],
+    "expected_snippet": "LinkedHashMap",
+    "expected_outcome": "supported",
+    "notes": "Exact camel-case Java class name in 500 interview java notes.pdf Page 59"
+  },
+  {
+    "id": "Q26",
+    "category": "exact_term",
+    "question": "NullPointerException",
+    "expected_sources": [{"file_name": "500 interview java notes.pdf", "page_number": 20}],
+    "expected_snippet": "NullPointerException",
+    "expected_outcome": "supported",
+    "notes": "Exact Java exception name in 500 interview java notes.pdf"
+  },
+  {
+    "id": "Q27",
+    "category": "exact_term",
+    "question": "equals() and hashCode()",
+    "expected_sources": [{"file_name": "500 interview java notes.pdf"}],
+    "expected_snippet": "hashCode",
+    "expected_outcome": "supported",
+    "notes": "Java method identifiers in 500 interview java notes.pdf"
+  },
+  {
+    "id": "Q28",
+    "category": "numeric_identifier",
+    "question": "224 Difference between HashMap and Hashtable",
+    "expected_sources": [{"file_name": "500 interview java notes.pdf", "page_number": 60}],
+    "expected_snippet": "Hashtable",
+    "expected_outcome": "supported",
+    "notes": "Numbered interview question 224 in 500 interview java notes.pdf Page 60"
+  },
+  {
+    "id": "Q29",
+    "category": "visual_content",
+    "question": "Explain how Graph RAG works in simple way.",
+    "expected_sources": [{"file_name": "e4d255e1-536e-4f66-ab48-e8baa1bdd4a4_2484x3002.png"}],
+    "expected_snippet": "Graph RAG",
+    "expected_outcome": "supported",
+    "notes": "Visual understanding query for uploaded RAG infographic"
+  },
+  {
+    "id": "Q30",
+    "category": "visual_content",
+    "question": "How does Agentic RAG use Planning agent and Evaluator agent?",
+    "expected_sources": [{"file_name": "e4d255e1-536e-4f66-ab48-e8baa1bdd4a4_2484x3002.png"}],
+    "expected_snippet": "Planning agent",
+    "expected_outcome": "supported",
+    "notes": "Visual workflow query for Agentic RAG column"
   }
 ]

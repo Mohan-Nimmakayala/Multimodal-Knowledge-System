@@ -1,0 +1,55 @@
+{
+  "dataset_id": "stage20_multilingual_eval",
+  "dataset_version": "1.0",
+  "category": "multilingual_retrieval",
+  "corpus": [
+    {
+      "chunk_id": "ml_en_java",
+      "language": "en",
+      "file_id": "f_en_1",
+      "file_name": "java_collections.txt",
+      "text": "In Java, ArrayList implements the List interface and uses a resizable array internally. java.util.Map provides the getOrDefault method."
+    },
+    {
+      "chunk_id": "ml_en_db",
+      "language": "en",
+      "file_id": "f_en_2",
+      "file_name": "vector_storage.txt",
+      "text": "ChromaDB stores document embeddings locally with cosine similarity and metadata filtering."
+    },
+    {
+      "chunk_id": "ml_hi_rag",
+      "language": "hi",
+      "file_id": "f_hi_1",
+      "file_name": "rag_hindi.txt",
+      "text": "रिट्रीवल ऑगमेंटेड जेनरेशन (RAG) दस्तावेज़ों से प्रासंगिक जानकारी खोजकर सटीक उत्तर बनाता है।"
+    },
+    {
+      "chunk_id": "ml_te_graph",
+      "language": "te",
+      "file_id": "f_te_1",
+      "file_name": "graph_telugu.txt",
+      "text": "నాలెడ్జ్ గ్రాఫ్ (Knowledge Graph) ఎంటిటీలు మరియు వాటి మధ్య సంబంధాలను నిల్వ చేస్తుంది."
+    },
+    {
+      "chunk_id": "ml_ta_sec",
+      "language": "ta",
+      "file_id": "f_ta_1",
+      "file_name": "security_tamil.txt",
+      "text": "தனிப்பட்ட ஆவணங்களை உள்ளூர் கணினியில் பாதுகாப்பாக சேமிக்க வேண்டும் மற்றும் API விசைகளை பகிரக்கூடாது."
+    }
+  ],
+  "queries": [
+    {"query_id": "q_en_1", "query": "What does ArrayList implement and what does java.util.Map provide?", "query_language": "en", "target_language": "en", "relevant_chunk_ids": ["ml_en_java"], "category": "en_to_en"},
+    {"query_id": "q_hi_en", "query": "जावा में ArrayList किस इंटरफेस को लागू करता है?", "query_language": "hi", "target_language": "en", "relevant_chunk_ids": ["ml_en_java"], "category": "hi_to_en"},
+    {"query_id": "q_hi_hi", "query": "RAG दस्तावेज़ों से जानकारी कैसे खोजता है?", "query_language": "hi", "target_language": "hi", "relevant_chunk_ids": ["ml_hi_rag"], "category": "hi_to_hi"},
+    {"query_id": "q_en_hi", "query": "How does RAG generate accurate answers from documents?", "query_language": "en", "target_language": "hi", "relevant_chunk_ids": ["ml_hi_rag"], "category": "en_to_hi"},
+    {"query_id": "q_te_en", "query": "ChromaDB వెక్టర్ ఎంబెడ్డింగ్‌లను ఎలా నిల్వ చేస్తుంది?", "query_language": "te", "target_language": "en", "relevant_chunk_ids": ["ml_en_db"], "category": "te_to_en"},
+    {"query_id": "q_te_te", "query": "నాలెడ్జ్ గ్రాఫ్ ఏమి నిల్వ చేస్తుంది?", "query_language": "te", "target_language": "te", "relevant_chunk_ids": ["ml_te_graph"], "category": "te_to_te"},
+    {"query_id": "q_en_te", "query": "What does a Knowledge Graph store?", "query_language": "en", "target_language": "te", "relevant_chunk_ids": ["ml_te_graph"], "category": "en_to_te"},
+    {"query_id": "q_ta_en", "query": "ChromaDB எவ்வாறு vector embeddings சேமிக்கிறது?", "query_language": "ta", "target_language": "en", "relevant_chunk_ids": ["ml_en_db"], "category": "ta_to_en"},
+    {"query_id": "q_ta_ta", "query": "தனிப்பட்ட ஆவணங்கள் மற்றும் API விசைகளை எவ்வாறு பாதுகாக்க வேண்டும்?", "query_language": "ta", "target_language": "ta", "relevant_chunk_ids": ["ml_ta_sec"], "category": "ta_to_ta"},
+    {"query_id": "q_en_ta", "query": "How should private documents and API keys be stored safely?", "query_language": "en", "target_language": "ta", "relevant_chunk_ids": ["ml_ta_sec"], "category": "en_to_ta"},
+    {"query_id": "q_mix_id", "query": "java.util.Map में getOrDefault क्या करता है?", "query_language": "hi", "target_language": "en", "relevant_chunk_ids": ["ml_en_java"], "category": "mixed_identifier"}
+  ]
+}

@@ -1,0 +1,52 @@
+[
+  {
+    "id": "S12_Q01",
+    "category": "pdf_table",
+    "question": "Which programming language is associated with Spring Boot?",
+    "expected_file": "structured_guide.pdf",
+    "expected_page": 1,
+    "expected_terms": ["Spring Boot", "Java", "Backend"],
+    "expected_content_type": "table"
+  },
+  {
+    "id": "S12_Q02",
+    "category": "pdf_heading_section",
+    "question": "What does the Deployment Architecture section say about Redis caching?",
+    "expected_file": "structured_guide.pdf",
+    "expected_page": 2,
+    "expected_terms": ["Redis", "caching"],
+    "expected_section": "Deployment Architecture"
+  },
+  {
+    "id": "S12_Q03",
+    "category": "docx_table",
+    "question": "Which cloud service has the highest monthly price in the pricing table?",
+    "expected_file": "structured_specs.docx",
+    "expected_terms": ["Enterprise GPU", "$480"],
+    "expected_content_type": "table"
+  },
+  {
+    "id": "S12_Q04",
+    "category": "docx_heading_section",
+    "question": "What are the authentication requirements under Security Controls?",
+    "expected_file": "structured_specs.docx",
+    "expected_terms": ["mTLS", "RBAC"],
+    "expected_section": "Security Controls"
+  },
+  {
+    "id": "S12_Q05",
+    "category": "txt_markdown_table",
+    "question": "What port and protocol does the Ingestion Worker use?",
+    "expected_file": "structured_notes.txt",
+    "expected_terms": ["Ingestion Worker", "8085", "gRPC"],
+    "expected_content_type": "table"
+  },
+  {
+    "id": "S12_Q06",
+    "category": "txt_code_block",
+    "question": "How is compute_backoff_seconds implemented in Python?",
+    "expected_file": "structured_notes.txt",
+    "expected_terms": ["compute_backoff_seconds", "min(max_delay"],
+    "expected_content_type": "code"
+  }
+]
