@@ -76,7 +76,7 @@ def test_visual_retrieval_and_provenance_distinction(
         vector_store=store,
         answer_generator=AnswerGenerator(provider="", api_key="", model=""),
     )
-    assert qa["answer_mode"] == "retrieval_fallback"
+    assert qa["answer_mode"] == "generation_unavailable"
     assert qa["citations"][0]["file_name"] == "rag_infographic.png"
     passages = qa["citations"][0]["passages"]
     assert any(p["source_type"] == "image_visual_analysis" for p in passages)

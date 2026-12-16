@@ -86,9 +86,9 @@ def test_llm_rejects_fabricated_citations():
         res = gen.generate_answer("What formats are supported?", chunks)
 
     assert res["success"] is False
-    assert res["answer_mode"] == "insufficient_evidence"
+    assert res["answer_mode"] == "generation_unavailable"
     assert res["evidence_sufficient"] is False
-    assert "invalid citation" in res["answer"].lower()
+    assert "invalid citation" in (res.get("error") or "").lower()
 
 
 def test_llm_abstention_on_insufficient_evidence():
@@ -132,8 +132,9 @@ def test_llm_provider_error_does_not_fabricate_answer():
         res = gen.generate_answer("How does fallback work?", chunks)
 
     assert res["success"] is False
-    assert res["answer_mode"] == "retrieval_fallback"
-    assert res["evidence_sufficient"] is None
+    assert res["answer_mode"] == "generation_unavailable"
+    assert res["evidence_sufficient"] is False
+    assert "Fallback works." not in res["answer"]
     assert "API timeout" in res["error"]
 
 
@@ -154,9 +155,10 @@ def test_e2e_question_service_retrieval_fallback_and_unsupported(
             vector_store=indexed_store,
             answer_generator=fallback_gen,
         )
-        assert res["success"] is True
-        assert res["answer_mode"] == "retrieval_fallback"
-        assert res["evidence_sufficient"] is None
+        assert res["success"] is False
+        assert res["answer_mode"] == "generation_unavailable"
+        assert res["evidence_sufficient"] is False
+        assert "temporarily unavailable" in res["answer"].lower()
         assert any(c["file_name"] == expected_file for c in res["citations"])
 
     # Multi-source question
@@ -192,5 +194,5 @@ def test_e2e_question_service_retrieval_fallback_and_unsupported(
         vector_store=indexed_store,
         answer_generator=fallback_gen,
     )
-    assert inc["answer_mode"] == "retrieval_fallback"
-    assert inc["evidence_sufficient"] is None
+    assert inc["answer_mode"] in ("insufficient_evidence", "generation_unavailable")
+    assert inc["evidence_sufficient"] is False

@@ -223,6 +223,7 @@ def answer_question(
     result["query_refinement"] = retrieval.get("query_refinement")
     result["graph_paths"] = retrieval.get("graph_paths", [])
     result["graph_diagnostics"] = retrieval.get("graph_diagnostics")
+    result["evidence_gate"] = retrieval.get("evidence_gate")
     result["retrieval_latency_ms"] = retrieval.get("latency_ms", {})
     result["query_language"] = lang_info["language_code"]
     result["response_language"] = lang_info["response_language_code"]

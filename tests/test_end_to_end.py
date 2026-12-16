@@ -63,7 +63,8 @@ def test_long_multichunk_document_and_deletion_exclusion(tmp_path, shared_embedd
         vector_store=store,
         answer_generator=AnswerGenerator(provider="", api_key="", model=""),
     )
-    assert qa_before["answer_mode"] == "retrieval_fallback"
+    assert qa_before["answer_mode"] == "generation_unavailable"
+    assert qa_before["success"] is False
     assert any(c["file_name"] == "maintenance_schedule.txt" for c in qa_before["citations"])
 
     # Delete long document and verify subsequent queries do not retrieve it

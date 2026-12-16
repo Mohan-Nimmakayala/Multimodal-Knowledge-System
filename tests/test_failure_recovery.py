@@ -177,7 +177,8 @@ def test_conflicting_evidence_and_prompt_injection_defense(tmp_path, shared_embe
         vector_store=store,
         answer_generator=AnswerGenerator(provider="", api_key="", model=""),
     )
-    assert qa["answer_mode"] == "retrieval_fallback"
+    assert qa["answer_mode"] == "generation_unavailable"
+    assert qa["success"] is False
     cited = {c["file_name"] for c in qa["citations"]}
     assert cited == {"policy_v1.txt", "policy_v2.txt"}
 
@@ -195,5 +196,5 @@ def test_conflicting_evidence_and_prompt_injection_defense(tmp_path, shared_embe
             answer_generator=llm_gen,
         )
     assert inj_res["success"] is False
-    assert inj_res["answer_mode"] == "insufficient_evidence"
-    assert "invalid citation" in inj_res["answer"].lower()
+    assert inj_res["answer_mode"] == "generation_unavailable"
+    assert "invalid citation" in (inj_res.get("error") or "").lower()

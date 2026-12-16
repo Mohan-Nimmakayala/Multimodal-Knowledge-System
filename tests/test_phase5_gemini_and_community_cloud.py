@@ -143,11 +143,23 @@ class TestGeminiOpenAICompatible:
         gen = AnswerGenerator()
         result = gen.generate_answer("What do vector databases store?", [_make_chunk()])
 
-        assert result["answer_mode"] == "retrieval_fallback"
+        assert result["answer_mode"] == "generation_unavailable"
+        assert result["success"] is False
+        assert result["evidence_sufficient"] is False
+        assert "Vector databases store embeddings" not in result["answer"]
+        assert result["provider_error_category"] in (
+            "invalid_request",
+            "auth_error",
+            "permission_denied",
+            "not_found",
+            "rate_limit_or_quota",
+            "server_error",
+        )
         assert len(result["citations"]) == 1
         joined_warnings = " ".join(result["warnings"])
         assert DUMMY_KEY not in joined_warnings
         assert DUMMY_KEY not in result["answer"]
+        assert DUMMY_KEY not in (result.get("error") or "")
         assert _sanitize_http_error(status_code) in joined_warnings
 
     def test_timeout_falls_back_cleanly_without_leaking_key(self, monkeypatch):
@@ -164,10 +176,31 @@ class TestGeminiOpenAICompatible:
         gen = AnswerGenerator()
         result = gen.generate_answer("What do vector databases store?", [_make_chunk()])
 
-        assert result["answer_mode"] == "retrieval_fallback"
+        assert result["answer_mode"] == "generation_unavailable"
+        assert result["success"] is False
+        assert result["provider_error_category"] == "timeout"
+        assert "Vector databases store embeddings" not in result["answer"]
         assert len(result["citations"]) == 1
         assert DUMMY_KEY not in " ".join(result["warnings"])
         assert "timed out" in " ".join(result["warnings"]).lower()
+
+    def test_connection_failure_distinguished_without_leaking_key(self, monkeypatch):
+        def fake_post(url, headers=None, json=None, timeout=None):
+            raise requests.exceptions.ConnectionError(f"DNS failure for Bearer {DUMMY_KEY}")
+
+        monkeypatch.setattr(requests, "post", fake_post)
+        monkeypatch.setattr(Config, "LLM_PROVIDER", "openai_compatible")
+        monkeypatch.setattr(Config, "LLM_API_KEY", DUMMY_KEY)
+        monkeypatch.setattr(Config, "LLM_MODEL", "gemini-3.6-flash")
+        monkeypatch.setattr(Config, "LLM_BASE_URL", GEMINI_BASE_URL)
+
+        gen = AnswerGenerator()
+        result = gen.generate_answer("What do vector databases store?", [_make_chunk()])
+
+        assert result["answer_mode"] == "generation_unavailable"
+        assert result["success"] is False
+        assert result["provider_error_category"] == "connection_error"
+        assert DUMMY_KEY not in (result.get("error") or "")
 
     def test_empty_response_falls_back_with_citations(self, monkeypatch):
         monkeypatch.setattr(
@@ -183,7 +216,9 @@ class TestGeminiOpenAICompatible:
         gen = AnswerGenerator()
         result = gen.generate_answer("What do vector databases store?", [_make_chunk()])
 
-        assert result["answer_mode"] == "retrieval_fallback"
+        assert result["answer_mode"] == "generation_unavailable"
+        assert result["success"] is False
+        assert result["provider_error_category"] == "malformed_response"
         assert len(result["citations"]) == 1
 
     def test_invalid_citation_rejected_and_falls_back(self, monkeypatch):
@@ -205,9 +240,61 @@ class TestGeminiOpenAICompatible:
         gen = AnswerGenerator()
         result = gen.generate_answer("What do vector databases store?", [_make_chunk()])
 
-        assert result["answer_mode"] == "insufficient_evidence"
+        assert result["answer_mode"] == "generation_unavailable"
         assert result["success"] is False
-        assert "invalid citation markers" in result["answer"].lower()
+        assert result["provider_error_category"] == "invalid_citations"
+        assert "invalid citation markers" in (result.get("error") or "").lower()
+
+    def test_missing_citation_rejected_safely(self, monkeypatch):
+        payload = {
+            "choices": [
+                {
+                    "message": {
+                        "content": "Vector databases store embeddings without citing any source."
+                    }
+                }
+            ]
+        }
+        monkeypatch.setattr(requests, "post", lambda *a, **kw: _mock_response(200, payload))
+        monkeypatch.setattr(Config, "LLM_PROVIDER", "openai_compatible")
+        monkeypatch.setattr(Config, "LLM_API_KEY", DUMMY_KEY)
+        monkeypatch.setattr(Config, "LLM_MODEL", "gemini-3.6-flash")
+        monkeypatch.setattr(Config, "LLM_BASE_URL", GEMINI_BASE_URL)
+
+        gen = AnswerGenerator()
+        result = gen.generate_answer("What do vector databases store?", [_make_chunk()])
+
+        assert result["answer_mode"] == "generation_unavailable"
+        assert result["success"] is False
+        assert result["provider_error_category"] == "missing_citations"
+
+    @pytest.mark.parametrize("style_pref", ["concise", "detailed", "structured"])
+    def test_answer_style_preference_included_in_gemini_prompt(self, monkeypatch, style_pref):
+        captured = {}
+
+        def fake_post(url, headers=None, json=None, timeout=None):
+            captured["json"] = json
+            return _mock_response(
+                200,
+                {"choices": [{"message": {"content": "Vector databases store embeddings [C1]."}}]},
+            )
+
+        monkeypatch.setattr(requests, "post", fake_post)
+        monkeypatch.setattr(Config, "LLM_PROVIDER", "openai_compatible")
+        monkeypatch.setattr(Config, "LLM_API_KEY", DUMMY_KEY)
+        monkeypatch.setattr(Config, "LLM_MODEL", "gemini-3.6-flash")
+        monkeypatch.setattr(Config, "LLM_BASE_URL", GEMINI_BASE_URL)
+
+        gen = AnswerGenerator()
+        res = gen.generate_answer(
+            "Explain vector databases.",
+            [_make_chunk()],
+            answer_style_preference=style_pref,
+        )
+        assert res["answer_mode"] == "llm_generated"
+        user_msg = captured["json"]["messages"][1]["content"]
+        assert f"User Style Preference: {style_pref}" in user_msg
+        assert "Valid Citation IDs: C1" in user_msg
 
     def test_insufficient_evidence_abstention(self, monkeypatch):
         payload = {
@@ -230,7 +317,8 @@ class TestGeminiOpenAICompatible:
 
         assert result["answer_mode"] == "insufficient_evidence"
         assert result["evidence_sufficient"] is False
-        assert "not covered" in result["answer"].lower() or "insufficient" in result["answer"].lower()
+        assert result["citations"] == []
+        assert "couldn't find a relevant reference" in result["answer"].lower()
 
 
 class TestCommunityCloudProfileAndUI:
@@ -496,6 +584,9 @@ class TestCommunityCloudProfileAndUI:
         assert '[data-testid="stChatInput"]' in app_src
         assert '[data-testid="stChatInputSubmitButton"]' in app_src
         assert "max-width: none !important;" in app_src
+        assert "overflow-y: auto;" in app_src
+        assert "min-height: 0;" in app_src
+        assert "padding-bottom: 8.5rem;" in app_src
         assert "@media (max-width: 768px)" in app_src
         assert "align-self: center;" in app_src
         assert "position: absolute" not in app_src

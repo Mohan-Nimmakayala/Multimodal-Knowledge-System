@@ -86,7 +86,7 @@ def test_app_e2e_library_qa_citations_deletion_and_reset(monkeypatch, tmp_path):
 
     at.chat_input[0].set_value("What is the weather forecast in Tokyo tomorrow?").run()
     assert not at.exception
-    assert any("Insufficient evidence" in md.value for md in at.markdown)
+    assert any("couldn't find a relevant reference" in md.value.lower() for md in at.markdown)
 
     at.button(key="nav_library_btn").click().run()
     assert not at.exception

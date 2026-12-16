@@ -192,6 +192,11 @@ st.set_page_config(page_title="Multimodal Knowledge Assistant", layout="wide")
 st.markdown(
     """
     <style>
+    section[data-testid="stMain"],
+    [data-testid="stMain"] {
+        min-height: 0;
+        overflow-y: auto;
+    }
     [data-testid="stMainBlockContainer"],
     [data-testid="stBottomBlockContainer"] {
         width: 100%;
@@ -204,7 +209,7 @@ st.markdown(
     }
     [data-testid="stMainBlockContainer"] {
         padding-top: 1.5rem;
-        padding-bottom: 2rem;
+        padding-bottom: 8.5rem;
     }
     [data-testid="stBottom"],
     [data-testid="stBottom"] > div {
@@ -784,6 +789,10 @@ else:
                     st.markdown(msg.get("original_question") or msg.get("content", ""))
                 else:
                     st.markdown(msg.get("content", ""))
+                    if msg.get("answer_mode") == "generation_unavailable":
+                        diag_err = msg.get("error") or "AI generation service unavailable."
+                        diag_cat = msg.get("provider_error_category") or "provider_unavailable"
+                        st.warning(f"Retrieval succeeded, but answer generation failed ({diag_cat}): {diag_err}")
                     msg_cites = msg.get("citations") or []
                     if msg_cites:
                         with st.expander(f"Sources ({len(msg_cites)})", expanded=False):
@@ -894,6 +903,9 @@ else:
                         "role": "assistant",
                         "content": qa_res.get("answer") or qa_res.get("error") or "",
                         "citations": qa_res.get("citations") or [],
+                        "answer_mode": qa_res.get("answer_mode", ""),
+                        "provider_error_category": qa_res.get("provider_error_category", ""),
+                        "error": qa_res.get("error") or "",
                     })
                 elif Config.CONVERSATION_PERSISTENCE_ENABLED and conv_id:
                     add_message(

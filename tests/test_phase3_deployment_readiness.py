@@ -110,7 +110,8 @@ def test_runtime_health_and_container_artifacts(tmp_path, monkeypatch):
 
     gen = AnswerGenerator(provider="none")
     fb = gen.generate_answer("test?", [{"chunk_id": "c1", "content": "Evidence text.", "file_id": "f1", "file_name": "a.txt", "file_type": "txt"}])
-    assert fb["answer_mode"] == "retrieval_fallback"
+    assert fb["answer_mode"] == "generation_unavailable"
+    assert "Evidence text." not in fb["answer"]
 
     root = Path(__file__).resolve().parent.parent
     assert (root / "deployment" / "Dockerfile").is_file()

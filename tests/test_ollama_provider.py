@@ -99,26 +99,26 @@ def test_ollama_timeout_malformed_json_and_citation_validation_fallback():
     )
     chunks = _sample_chunks()
 
-    # 1. Timeout -> retrieval_fallback
+    # 1. Timeout -> generation_unavailable
     with patch(
         "src.qa.answer_generator.call_ollama_chat",
         side_effect=requests.Timeout("Read timed out"),
     ):
         r_timeout = gen.generate_answer("Explain interfaces.", chunks)
     assert r_timeout["success"] is False
-    assert r_timeout["answer_mode"] == "retrieval_fallback"
+    assert r_timeout["answer_mode"] == "generation_unavailable"
     assert "Read timed out" in r_timeout["error"]
 
-    # 2. Malformed JSON / ValueError -> retrieval_fallback
+    # 2. Malformed JSON / ValueError -> generation_unavailable
     with patch(
         "src.qa.answer_generator.call_ollama_chat",
         side_effect=ValueError("Ollama returned malformed JSON"),
     ):
         r_bad_json = gen.generate_answer("Explain interfaces.", chunks)
     assert r_bad_json["success"] is False
-    assert r_bad_json["answer_mode"] == "retrieval_fallback"
+    assert r_bad_json["answer_mode"] == "generation_unavailable"
 
-    # 3. Fabricated [C99] citation -> rejected & falls back safely
+    # 3. Fabricated [C99] citation -> rejected & returns generation_unavailable
     with patch(
         "src.qa.answer_generator.call_ollama_chat",
         return_value={
@@ -130,7 +130,7 @@ def test_ollama_timeout_malformed_json_and_citation_validation_fallback():
     ):
         r_bad_cite = gen.generate_answer("Explain interfaces.", chunks)
     assert r_bad_cite["success"] is False
-    assert r_bad_cite["answer_mode"] == "retrieval_fallback"
+    assert r_bad_cite["answer_mode"] == "generation_unavailable"
     assert any("invalid citation" in w.lower() for w in r_bad_cite["warnings"])
 
     # 4. Valid citation -> llm_generated

@@ -7,6 +7,7 @@ from src.indexing.embedding_service import EmbeddingService
 from src.indexing.vector_store import VectorStore
 from src.knowledge_graph.graph_retriever import retrieve_graph_chunks
 from src.knowledge_graph.graph_store import GraphStore
+from src.retrieval.evidence_gate import assess_evidence_relevance
 from src.retrieval.lexical_retriever import retrieve_bm25_chunks
 from src.retrieval.query_refiner import refine_query
 from src.retrieval.reranker import CrossEncoderReranker
@@ -684,6 +685,17 @@ def retrieve_hybrid_chunks(
         reranker_model_id = (reranker.model_id if reranker else Config.RERANKER_MODEL_ID)
         retrieval_status_label = f"{mode_prefix} + Cross-Encoder"
 
+    evidence_gate = assess_evidence_relevance(
+        question=clean_question,
+        candidates=final_results,
+        min_dense_similarity=min_relevance_score,
+    )
+    filtered_results = evidence_gate["accepted_chunks"]
+    if final_results and not filtered_results:
+        warnings.append(
+            "Retrieved passages did not pass evidence relevance assessment for the query."
+        )
+
     total_ms = round((time.perf_counter() - t_start) * 1000, 2)
     return {
         "success": True,
@@ -691,7 +703,7 @@ def retrieve_hybrid_chunks(
         "retrieval_mode": actual_mode,
         "retrieval_status_label": retrieval_status_label,
         "retrieval_scope": scope_info,
-        "results": final_results,
+        "results": filtered_results,
         "dense_count": total_dense_items,
         "bm25_count": total_bm25_items,
         "graph_count": len(graph_items),
@@ -701,6 +713,7 @@ def retrieve_hybrid_chunks(
         "query_refinement": refinement,
         "graph_paths": graph_paths,
         "graph_diagnostics": graph_diagnostics,
+        "evidence_gate": evidence_gate,
         "latency_ms": {
             "refinement_ms": refine_ms,
             "search_ms": search_ms,
