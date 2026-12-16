@@ -25,7 +25,7 @@ This guide describes how to deploy the **Multimodal Knowledge Intelligence Syste
    ```toml
    APP_PROFILE = "community_cloud"
    GEMINI_API_KEY = "YOUR_GEMINI_API_KEY_HERE"
-   LLM_MODEL = "gemini-3.6-flash"
+   GEMINI_MODEL = "gemini-3.6-flash"
    ```
 
 3. **Deploy & Verify**

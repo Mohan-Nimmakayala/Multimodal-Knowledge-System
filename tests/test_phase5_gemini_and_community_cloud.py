@@ -274,15 +274,20 @@ class TestCommunityCloudProfileAndUI:
         assert os.environ["LLM_MODEL"] == "gemini-3.6-flash"
         assert os.environ["ENABLE_IMAGE_VISION"] == "false"
 
-        # With GEMINI_API_KEY provided, warning disappears and LLM_API_KEY is populated
+        # With GEMINI_API_KEY and GEMINI_MODEL provided, warning disappears and LLM_MODEL/LLM_API_KEY are populated
         monkeypatch.setattr(
             st,
             "secrets",
-            {"APP_PROFILE": "community_cloud", "GEMINI_API_KEY": DUMMY_KEY},
+            {
+                "APP_PROFILE": "community_cloud",
+                "GEMINI_API_KEY": DUMMY_KEY,
+                "GEMINI_MODEL": "gemini-3.6-flash-custom",
+            },
         )
         warning_with_key = frontend_app._configure_runtime_profile_from_secrets()
         assert warning_with_key is None
         assert os.environ["LLM_API_KEY"] == DUMMY_KEY
+        assert os.environ["LLM_MODEL"] == "gemini-3.6-flash-custom"
 
         # Verify fresh Config import picks up APP_PROFILE=community_cloud in a clean process
         import subprocess
@@ -476,11 +481,18 @@ class TestCommunityCloudProfileAndUI:
     def test_responsive_chat_layout_and_send_button_css(self):
         app_src = (Path(__file__).resolve().parent.parent / "frontend" / "app.py").read_text(encoding="utf-8")
         assert "max-width: 960px" not in app_src
+        assert "max-width: min(1280px" not in app_src
         assert '[data-testid="stMainBlockContainer"]' in app_src
         assert '[data-testid="stBottomBlockContainer"]' in app_src
+        assert '[data-testid="stBottom"] > div' in app_src
         assert '[data-testid="stChatInput"]' in app_src
         assert '[data-testid="stChatInputSubmitButton"]' in app_src
         assert "@media (max-width: 768px)" in app_src
         assert "align-self: center;" in app_src
         assert "position: absolute" not in app_src
         assert "position: fixed" not in app_src
+
+        cloud_doc = (Path(__file__).resolve().parent.parent / "deployment" / "community_cloud.md").read_text(
+            encoding="utf-8"
+        )
+        assert 'GEMINI_MODEL = "gemini-3.6-flash"' in cloud_doc
