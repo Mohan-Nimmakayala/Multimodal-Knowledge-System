@@ -1,12 +1,63 @@
+import os
 import sys
+import tempfile
 from pathlib import Path
+
+import streamlit as st
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 BACKEND_DIR = PROJECT_ROOT / "backend"
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-import streamlit as st
+
+def _read_secret_safe(key: str, default: str = "") -> str:
+    try:
+        val = st.secrets.get(key, "")
+        return str(val).strip() if val is not None else default
+    except Exception:
+        return default
+
+
+def _configure_runtime_profile_from_secrets() -> str | None:
+    profile = (_read_secret_safe("APP_PROFILE") or os.getenv("APP_PROFILE", "local")).strip().lower() or "local"
+    os.environ["APP_PROFILE"] = profile
+    if profile != "community_cloud":
+        return None
+
+    cloud_data_dir = os.path.join(tempfile.gettempdir(), "mkis-community-cloud-data")
+    gemini_key = _read_secret_safe("GEMINI_API_KEY") or os.getenv("GEMINI_API_KEY", "").strip()
+    gemini_model = _read_secret_safe("GEMINI_MODEL") or os.getenv("GEMINI_MODEL", "gemini-3.6-flash").strip() or "gemini-3.6-flash"
+
+    cloud_defaults = {
+        "APP_DATA_DIR": cloud_data_dir,
+        "LLM_PROVIDER": "openai_compatible",
+        "LLM_MODEL": gemini_model,
+        "LLM_BASE_URL": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "LLM_API_KEY": gemini_key,
+        "LLM_TIMEOUT_SECONDS": "90",
+        "EMBEDDING_DEVICE": "cpu",
+        "EMBEDDING_BATCH_SIZE": "8",
+        "RERANKER_ENABLED": "false",
+        "QUERY_REFINEMENT_ENABLED": "false",
+        "MULTILINGUAL_RETRIEVAL_ENABLED": "false",
+        "GRAPH_EXTRACTION_ENABLED": "false",
+        "GRAPH_RETRIEVAL_ENABLED": "false",
+        "AGENTIC_RAG_ENABLED": "false",
+        "ANALYTICS_ENABLED": "false",
+        "ENABLE_IMAGE_VISION": "false",
+        "CONVERSATION_CONTEXT_ENABLED": "false",
+        "CONVERSATION_PERSISTENCE_ENABLED": "false",
+    }
+    for k, v in cloud_defaults.items():
+        os.environ[k] = v
+
+    if not gemini_key:
+        return "GEMINI_API_KEY is not configured in Streamlit Secrets; running in retrieval-only mode."
+    return None
+
+
+_CLOUD_CONFIG_WARNING = _configure_runtime_profile_from_secrets()
 
 from config import Config
 from src.indexing.embedding_service import EmbeddingService
@@ -123,10 +174,41 @@ defaults = {
     "upload_feedback": [],
     "library_feedback": None,
     "pending_action": None,
+    "session_messages": [],
 }
 for k, v in defaults.items():
     if k not in st.session_state:
         st.session_state[k] = v
+
+IS_COMMUNITY_CLOUD = Config.APP_PROFILE == "community_cloud"
+
+
+def _seed_community_cloud_sample_corpus(store: VectorStore) -> None:
+    if store.count() > 0:
+        return
+    sample_dir = PROJECT_ROOT / "sample_data"
+    if not sample_dir.is_dir():
+        return
+    sample_names = (
+        "sample_policy.pdf",
+        "sample_guide.docx",
+        "sample_notes.txt",
+        "sample_notice.png",
+        "sample_notice.jpg",
+    )
+    embedder = get_embedding_service()
+    for fname in sample_names:
+        fpath = sample_dir / fname
+        if fpath.is_file():
+            upload_and_index_file(
+                fname,
+                fpath.read_bytes(),
+                embedding_service=embedder,
+                vector_store=store,
+                workspace_id=DEFAULT_WORKSPACE_ID,
+                collection_id=DEFAULT_COLLECTION_ID,
+            )
+
 
 if "startup_initialized" not in st.session_state:
     try:
@@ -146,6 +228,8 @@ if "startup_initialized" not in st.session_state:
             vector_store=s_mig,
             manifest_path=Config.LIBRARY_MANIFEST_PATH,
         )
+        if IS_COMMUNITY_CLOUD:
+            _seed_community_cloud_sample_corpus(s_mig)
     except Exception:
         pass
     if Config.CONVERSATION_PERSISTENCE_ENABLED:
@@ -160,6 +244,7 @@ if isinstance(pending, dict):
     act = pending.get("type")
     if act == "new_chat":
         st.session_state["active_conversation_id"] = None
+        st.session_state["session_messages"] = []
         st.session_state["selected_citation"] = None
         st.session_state["preview_page_number"] = None
         st.session_state["confirm_delete_conv_id"] = None
@@ -336,30 +421,33 @@ with st.sidebar:
             st.session_state["preview_page_number"] = None
             st.rerun()
 
-    with st.expander("Manage Scope", expanded=False):
-        new_ws_name = st.text_input("New workspace", key="new_ws_name")
-        if st.button("Create Workspace", key="create_ws_btn"):
-            res_ws = create_workspace(new_ws_name, Config.WORKSPACE_MANIFEST_PATH)
-            if res_ws["success"]:
-                new_wid = res_ws["workspace"]["workspace_id"]
-                st.session_state["active_workspace_id"] = new_wid
-                st.session_state["ws_selector"] = new_wid
-                st.session_state["active_collection_id"] = "__ALL__"
-                st.session_state["col_selector"] = "__ALL__"
-                st.rerun()
-            else:
-                st.error(res_ws["error"])
+    if not IS_COMMUNITY_CLOUD:
+        with st.expander("Manage Scope", expanded=False):
+            new_ws_name = st.text_input("New workspace", key="new_ws_name")
+            if st.button("Create Workspace", key="create_ws_btn"):
+                res_ws = create_workspace(new_ws_name, Config.WORKSPACE_MANIFEST_PATH)
+                if res_ws["success"]:
+                    new_wid = res_ws["workspace"]["workspace_id"]
+                    st.session_state["active_workspace_id"] = new_wid
+                    st.session_state["ws_selector"] = new_wid
+                    st.session_state["active_collection_id"] = "__ALL__"
+                    st.session_state["col_selector"] = "__ALL__"
+                    st.rerun()
+                else:
+                    st.error(res_ws["error"])
 
-        new_col_name = st.text_input("New collection", key="new_col_name")
-        if st.button("Create Collection", key="create_col_btn"):
-            res_c = create_collection(active_ws_id, new_col_name, Config.WORKSPACE_MANIFEST_PATH)
-            if res_c["success"]:
-                new_cid = res_c["collection"]["collection_id"]
-                st.session_state["active_collection_id"] = new_cid
-                st.session_state["col_selector"] = new_cid
-                st.rerun()
-            else:
-                st.error(res_c["error"])
+            new_col_name = st.text_input("New collection", key="new_col_name")
+            if st.button("Create Collection", key="create_col_btn"):
+                res_c = create_collection(active_ws_id, new_col_name, Config.WORKSPACE_MANIFEST_PATH)
+                if res_c["success"]:
+                    new_cid = res_c["collection"]["collection_id"]
+                    st.session_state["active_collection_id"] = new_cid
+                    st.session_state["col_selector"] = new_cid
+                    st.rerun()
+                else:
+                    st.error(res_c["error"])
+    else:
+        st.caption("Hosted demo: chat history is temporary for this browser session and sample documents are read-only.")
 
 
 def _render_source_preview_panel(selected_cite: dict) -> None:
@@ -482,17 +570,20 @@ if st.session_state["ui_view"] == "library":
     upload_target_col_name = col_map.get(upload_target_col_id, {}).get("name", "") if upload_target_col_id else "None"
     st.caption(f"Scope: **{active_ws_name} → {active_col_name}** | Supported: PDF, DOCX, TXT, PNG, JPG, JPEG | Max file size: {Config.MAX_FILE_SIZE_MB} MB per file")
 
-    uploaded_files = st.file_uploader(
-        "Upload documents or images",
-        type=[ext.lstrip(".") for ext in Config.SUPPORTED_EXTENSIONS],
-        accept_multiple_files=True,
-        key="lib_file_uploader",
-    )
-    if uploaded_files and st.button("Upload & Index", type="primary", key="lib_upload_btn", disabled=(upload_target_col_id is None)):
-        with st.spinner("Processing and indexing files..."):
-            up_results = _process_uploaded_files(uploaded_files, upload_target_col_id)
-        st.session_state["upload_feedback"] = up_results
-        st.rerun()
+    if IS_COMMUNITY_CLOUD:
+        st.info("Hosted Community Cloud demo: the sample Knowledge Library is read-only and temporary.")
+    else:
+        uploaded_files = st.file_uploader(
+            "Upload documents or images",
+            type=[ext.lstrip(".") for ext in Config.SUPPORTED_EXTENSIONS],
+            accept_multiple_files=True,
+            key="lib_file_uploader",
+        )
+        if uploaded_files and st.button("Upload & Index", type="primary", key="lib_upload_btn", disabled=(upload_target_col_id is None)):
+            with st.spinner("Processing and indexing files..."):
+                up_results = _process_uploaded_files(uploaded_files, upload_target_col_id)
+            st.session_state["upload_feedback"] = up_results
+            st.rerun()
 
     for ures in st.session_state.get("upload_feedback") or []:
         if ures.get("duplicate"):
@@ -536,10 +627,10 @@ if st.session_state["ui_view"] == "library":
                     f"Type: `{doc['file_type'].upper()}` | Size: {_format_size(doc.get('file_size_bytes'))} | "
                     f"Status: `{status_txt}`"
                 )
-                if dc2.button("Remove", key=f"rm_doc_{fid}", use_container_width=True):
+                if not IS_COMMUNITY_CLOUD and dc2.button("Remove", key=f"rm_doc_{fid}", use_container_width=True):
                     st.session_state["pending_delete_doc_id"] = fid
 
-                if st.session_state.get("pending_delete_doc_id") == fid:
+                if not IS_COMMUNITY_CLOUD and st.session_state.get("pending_delete_doc_id") == fid:
                     st.warning(f"Remove `{doc['file_name']}` from the library?")
                     c_yes, c_no = st.columns(2)
                     if c_yes.button("Confirm Remove", type="primary", key=f"yes_rm_{fid}"):
@@ -555,25 +646,29 @@ if st.session_state["ui_view"] == "library":
                         st.session_state["pending_delete_doc_id"] = None
                         st.rerun()
 
-        st.divider()
-        if st.button("Clear Entire Library", key="req_reset_lib_btn"):
-            st.session_state["confirm_reset_lib"] = True
-        if st.session_state.get("confirm_reset_lib"):
-            st.warning("This will remove all indexed documents and files across your library.")
-            ry, rn = st.columns(2)
-            if ry.button("Confirm Clear", type="primary", key="confirm_reset_lib_btn"):
-                rst_res = reset_library(vector_store=lib_store)
-                st.session_state["confirm_reset_lib"] = False
-                st.session_state["library_feedback"] = (
-                    ("success", "Knowledge library cleared.")
-                    if rst_res["success"]
-                    else ("error", rst_res["error"])
-                )
-                st.rerun()
-            if rn.button("Cancel", key="cancel_reset_lib_btn"):
-                st.session_state["confirm_reset_lib"] = False
-                st.rerun()
+        if not IS_COMMUNITY_CLOUD:
+            st.divider()
+            if st.button("Clear Entire Library", key="req_reset_lib_btn"):
+                st.session_state["confirm_reset_lib"] = True
+            if st.session_state.get("confirm_reset_lib"):
+                st.warning("This will remove all indexed documents and files across your library.")
+                ry, rn = st.columns(2)
+                if ry.button("Confirm Clear", type="primary", key="confirm_reset_lib_btn"):
+                    rst_res = reset_library(vector_store=lib_store)
+                    st.session_state["confirm_reset_lib"] = False
+                    st.session_state["library_feedback"] = (
+                        ("success", "Knowledge library cleared.")
+                        if rst_res["success"]
+                        else ("error", rst_res["error"])
+                    )
+                    st.rerun()
+                if rn.button("Cancel", key="cancel_reset_lib_btn"):
+                    st.session_state["confirm_reset_lib"] = False
+                    st.rerun()
 else:
+    if _CLOUD_CONFIG_WARNING:
+        st.warning(_CLOUD_CONFIG_WARNING)
+
     active_conv_id = st.session_state.get("active_conversation_id")
     active_conv_obj = None
     if active_conv_id and Config.CONVERSATION_PERSISTENCE_ENABLED:
@@ -597,7 +692,11 @@ else:
         getattr(st, lvl, st.info)(msg_txt)
         st.session_state["library_feedback"] = None
 
-    messages = list(active_conv_obj.get("messages") or []) if active_conv_obj else []
+    messages = (
+        list(st.session_state.get("session_messages") or [])
+        if IS_COMMUNITY_CLOUD
+        else (list(active_conv_obj.get("messages") or []) if active_conv_obj else [])
+    )
     if not messages:
         st.markdown(
             """
@@ -631,23 +730,33 @@ else:
     if st.session_state.get("selected_citation"):
         _render_source_preview_panel(st.session_state["selected_citation"])
 
-    st.caption(
-        f"Scope: **{active_ws_name} → {active_col_name}** | "
-        f"Attach PDF, DOCX, TXT, PNG, JPG, JPEG (max {Config.MAX_FILE_SIZE_MB} MB)"
-    )
-
-    composer_val = st.chat_input(
-        "Ask a question or attach documents...",
-        accept_file="multiple",
-        file_type=[ext.lstrip(".") for ext in Config.SUPPORTED_EXTENSIONS],
-        max_upload_size=Config.MAX_FILE_SIZE_MB,
-        key="chat_composer",
-    )
+    if IS_COMMUNITY_CLOUD:
+        st.caption(
+            f"Scope: **{active_ws_name} → {active_col_name}** | "
+            "Hosted demo: temporary session chat & read-only sample library"
+        )
+        composer_val = st.chat_input(
+            "Ask a question about the sample documents...",
+            accept_file=False,
+            key="chat_composer",
+        )
+    else:
+        st.caption(
+            f"Scope: **{active_ws_name} → {active_col_name}** | "
+            f"Attach PDF, DOCX, TXT, PNG, JPG, JPEG (max {Config.MAX_FILE_SIZE_MB} MB)"
+        )
+        composer_val = st.chat_input(
+            "Ask a question or attach documents...",
+            accept_file="multiple",
+            file_type=[ext.lstrip(".") for ext in Config.SUPPORTED_EXTENSIONS],
+            max_upload_size=Config.MAX_FILE_SIZE_MB,
+            key="chat_composer",
+        )
 
     if composer_val is not None:
         if hasattr(composer_val, "text"):
             user_text = (composer_val.text or "").strip()
-            attached_files = list(composer_val.files or [])
+            attached_files = list(composer_val.files or []) if not IS_COMMUNITY_CLOUD else []
         else:
             user_text = str(composer_val).strip()
             attached_files = []
@@ -667,7 +776,15 @@ else:
             if qa_store is not None:
                 conv_id = st.session_state.get("active_conversation_id")
                 prior_msgs = []
-                if Config.CONVERSATION_PERSISTENCE_ENABLED:
+                if IS_COMMUNITY_CLOUD:
+                    prior_msgs = list(st.session_state.get("session_messages") or [])
+                    st.session_state["session_messages"].append({
+                        "message_id": f"s_u_{len(prior_msgs)}",
+                        "role": "user",
+                        "content": user_text,
+                        "original_question": user_text,
+                    })
+                elif Config.CONVERSATION_PERSISTENCE_ENABLED:
                     if not conv_id:
                         created_c = create_conversation(
                             workspace_id=active_ws_id,
@@ -706,7 +823,14 @@ else:
                         conversation_id=conv_id,
                     )
 
-                if Config.CONVERSATION_PERSISTENCE_ENABLED and conv_id:
+                if IS_COMMUNITY_CLOUD:
+                    st.session_state["session_messages"].append({
+                        "message_id": f"s_a_{len(st.session_state['session_messages'])}",
+                        "role": "assistant",
+                        "content": qa_res.get("answer") or qa_res.get("error") or "",
+                        "citations": qa_res.get("citations") or [],
+                    })
+                elif Config.CONVERSATION_PERSISTENCE_ENABLED and conv_id:
                     add_message(
                         conv_id,
                         role="assistant",

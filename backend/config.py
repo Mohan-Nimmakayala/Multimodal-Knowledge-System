@@ -11,6 +11,7 @@ class Config:
 
     APP_TITLE = "Multimodal Knowledge Intelligence System"
     BASE_DIR = BASE_DIR
+    APP_PROFILE = os.getenv("APP_PROFILE", "local").strip().lower() or "local"
     APP_ENV = os.getenv("APP_ENV", "development").strip().lower() or "development"
     LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").strip().upper() or "INFO"
 

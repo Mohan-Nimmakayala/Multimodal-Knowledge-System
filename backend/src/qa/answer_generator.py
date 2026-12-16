@@ -252,6 +252,19 @@ def _extract_citation_markers(text: str) -> list[str]:
     return re.findall(r"\[(C\d+)\]", text)
 
 
+def _sanitize_http_error(status_code: int) -> str:
+    mapping = {
+        400: "LLM provider rejected the request parameters (HTTP 400).",
+        401: "LLM API authentication failed (HTTP 401). Check configured API key.",
+        403: "LLM API access denied or project permission issue (HTTP 403).",
+        404: "LLM model or endpoint was not found (HTTP 404).",
+        429: "LLM API quota or rate limit exceeded (HTTP 429). Please try again later.",
+        500: "LLM provider encountered an internal server error (HTTP 500).",
+        503: "LLM provider is temporarily unavailable (HTTP 503).",
+    }
+    return mapping.get(status_code, f"LLM provider returned HTTP {status_code}.")
+
+
 def _call_openai_compatible(
     question: str,
     context: str,
@@ -261,7 +274,6 @@ def _call_openai_compatible(
     base_url: str,
     timeout: int,
 ) -> str:
-    """Send a grounded chat-completion request to an OpenAI-compatible endpoint."""
     endpoint_base = base_url.rstrip("/") if base_url else "https://api.openai.com/v1"
     url = f"{endpoint_base}/chat/completions"
 
@@ -269,20 +281,36 @@ def _call_openai_compatible(
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
     }
-    payload = {
+    lang_info = detect_query_language(question)
+    resp_lang = lang_info.get("response_language_name", "English")
+    payload: dict = {
         "model": model,
-        "temperature": 0.0,
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
             {
                 "role": "user",
-                "content": f"Question: {question}\n\nSupplied Evidence:\n{context}",
+                "content": (
+                    f"Question: {question}\n"
+                    f"Response Language: {resp_lang} (preserve technical identifiers verbatim)\n\n"
+                    f"Supplied Evidence:\n{context}"
+                ),
             },
         ],
     }
+    if not (model or "").strip().lower().startswith("gemini-3.6-flash"):
+        payload["temperature"] = 0.0
 
-    response = requests.post(url, json=payload, headers=headers, timeout=timeout)
-    response.raise_for_status()
+    try:
+        response = requests.post(url, json=payload, headers=headers, timeout=timeout)
+        response.raise_for_status()
+    except requests.exceptions.Timeout as exc:
+        raise RuntimeError(f"LLM provider request timed out after {timeout}s.") from exc
+    except requests.exceptions.HTTPError as exc:
+        code = exc.response.status_code if exc.response is not None else 0
+        raise RuntimeError(_sanitize_http_error(code)) from None
+    except requests.exceptions.RequestException:
+        raise RuntimeError("LLM provider connection failed.") from None
+
     data = response.json()
     choices = data.get("choices") or []
     if not choices:

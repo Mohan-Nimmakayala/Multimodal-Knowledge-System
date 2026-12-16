@@ -113,6 +113,16 @@ Run the full automated test suite from the repository root:
 .\.venv\Scripts\python.exe -m pytest -v
 ```
 
+## Streamlit Community Cloud Deployment
+
+For free hosted demo deployment on Streamlit Community Cloud using Google's Gemini API (`gemini-3.6-flash`) and `APP_PROFILE=community_cloud`:
+
+- Entry point: `frontend/app.py`
+- System packages: `packages.txt` (`tesseract-ocr`, `tesseract-ocr-eng`)
+- Python dependencies: `requirements.txt`
+- Configure `APP_PROFILE = "community_cloud"` and `GEMINI_API_KEY` in Streamlit Secrets (never commit keys to Git).
+- Full guide: [`deployment/community_cloud.md`](deployment/community_cloud.md)
+
 ## Security & Deployment Scope
 
 - **Target Scope:** Designed for **private, single-user deployment** behind an authenticated HTTPS reverse proxy or VPN with `APP_DATA_DIR` mounted on a persistent volume.
