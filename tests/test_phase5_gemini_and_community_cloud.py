@@ -482,11 +482,14 @@ class TestCommunityCloudProfileAndUI:
         app_src = (Path(__file__).resolve().parent.parent / "frontend" / "app.py").read_text(encoding="utf-8")
         assert "max-width: 960px" not in app_src
         assert "max-width: min(1280px" not in app_src
+        assert '[data-testid="stSidebar"]' not in app_src
+        assert "min-width: 270px" not in app_src
         assert '[data-testid="stMainBlockContainer"]' in app_src
         assert '[data-testid="stBottomBlockContainer"]' in app_src
         assert '[data-testid="stBottom"] > div' in app_src
         assert '[data-testid="stChatInput"]' in app_src
         assert '[data-testid="stChatInputSubmitButton"]' in app_src
+        assert "max-width: none !important;" in app_src
         assert "@media (max-width: 768px)" in app_src
         assert "align-self: center;" in app_src
         assert "position: absolute" not in app_src

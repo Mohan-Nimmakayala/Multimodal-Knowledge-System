@@ -192,7 +192,7 @@ st.markdown(
     [data-testid="stMainBlockContainer"],
     [data-testid="stBottomBlockContainer"] {
         width: 100%;
-        max-width: 100%;
+        max-width: none !important;
         margin-left: auto;
         margin-right: auto;
         padding-left: clamp(0.75rem, 2.5vw, 2.5rem);
@@ -206,20 +206,17 @@ st.markdown(
     [data-testid="stBottom"],
     [data-testid="stBottom"] > div {
         width: 100%;
-        max-width: 100%;
+        max-width: none !important;
         box-sizing: border-box;
     }
     [data-testid="stChatInput"] {
         width: 100%;
-        max-width: 100%;
+        max-width: none !important;
         box-sizing: border-box;
     }
     [data-testid="stChatInputSubmitButton"] {
         align-self: center;
         flex-shrink: 0;
-    }
-    @media (min-width: 769px) {
-        [data-testid="stSidebar"] { min-width: 270px; max-width: 310px; }
     }
     @media (max-width: 768px) {
         [data-testid="stMainBlockContainer"],
