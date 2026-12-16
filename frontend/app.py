@@ -110,6 +110,9 @@ def get_embedding_service() -> EmbeddingService:
     return EmbeddingService()
 
 
+CLOUD_SESSION_NAMESPACE = "sessions_v2"
+
+
 def get_runtime_storage_paths(
     session_id: str | None = None,
     base_data_dir: Path | None = None,
@@ -133,7 +136,7 @@ def get_runtime_storage_paths(
     if not sid:
         sid = uuid.uuid4().hex
         st.session_state["cloud_session_id"] = sid
-    root = (base_data_dir or Config.DATA_DIR) / "sessions" / sid
+    root = (base_data_dir or Config.DATA_DIR) / CLOUD_SESSION_NAMESPACE / sid
     return {
         "session_id": sid,
         "session_root": root,
@@ -251,7 +254,6 @@ defaults = {
     "pending_action": None,
     "session_messages": [],
     "cloud_session_id": uuid.uuid4().hex,
-    "cloud_sample_file_ids": [],
 }
 for k, v in defaults.items():
     if k not in st.session_state:
@@ -259,43 +261,6 @@ for k, v in defaults.items():
 
 IS_COMMUNITY_CLOUD = Config.APP_PROFILE == "community_cloud"
 STORAGE = get_runtime_storage_paths()
-
-
-def _seed_community_cloud_sample_corpus(store: VectorStore, storage: dict) -> list[str]:
-    if store.count() > 0:
-        return list(st.session_state.get("cloud_sample_file_ids") or [])
-    sample_dir = PROJECT_ROOT / "sample_data"
-    if not sample_dir.is_dir():
-        return []
-    sample_names = (
-        "sample_policy.pdf",
-        "sample_guide.docx",
-        "sample_notes.txt",
-        "sample_notice.png",
-        "sample_notice.jpg",
-    )
-    embedder = get_embedding_service()
-    seeded_ids: list[str] = []
-    for fname in sample_names:
-        fpath = sample_dir / fname
-        if fpath.is_file():
-            res = upload_and_index_file(
-                fname,
-                fpath.read_bytes(),
-                embedding_service=embedder,
-                vector_store=store,
-                upload_dir=storage["upload_dir"],
-                manifest_path=storage["library_manifest_path"],
-                visual_analysis_dir=storage["visual_analysis_dir"],
-                lexical_index_dir=storage["lexical_index_dir"],
-                workspace_id=DEFAULT_WORKSPACE_ID,
-                collection_id=DEFAULT_COLLECTION_ID,
-                workspace_manifest_path=storage["workspace_manifest_path"],
-            )
-            if res.get("success") and res.get("file_id"):
-                seeded_ids.append(res["file_id"])
-    st.session_state["cloud_sample_file_ids"] = seeded_ids
-    return seeded_ids
 
 
 if "startup_initialized" not in st.session_state:
@@ -316,8 +281,6 @@ if "startup_initialized" not in st.session_state:
             vector_store=s_mig,
             manifest_path=STORAGE["library_manifest_path"],
         )
-        if IS_COMMUNITY_CLOUD:
-            _seed_community_cloud_sample_corpus(s_mig, STORAGE)
     except Exception:
         pass
     if Config.CONVERSATION_PERSISTENCE_ENABLED:
@@ -535,7 +498,7 @@ with st.sidebar:
                 else:
                     st.error(res_c["error"])
     else:
-        st.caption("Hosted demo: chat history is temporary for this browser session and sample documents are read-only.")
+        st.caption("Hosted demo: chat history and uploaded documents are temporary and isolated to this browser session.")
 
 
 def _render_source_preview_panel(selected_cite: dict) -> None:
@@ -666,8 +629,8 @@ if st.session_state["ui_view"] == "library":
 
     if IS_COMMUNITY_CLOUD:
         st.info(
-            "Hosted Community Cloud demo: bundled sample documents are read-only. "
-            "Documents you attach in the chat composer are temporary and isolated to your current browser session."
+            "The hosted demo starts with an empty knowledge library. "
+            "Documents attached through the chat composer are temporary and isolated to your browser session."
         )
     else:
         uploaded_files = st.file_uploader(
@@ -712,19 +675,22 @@ if st.session_state["ui_view"] == "library":
     if not lib_data["success"]:
         st.error(lib_data["error"])
     elif not lib_data["documents"]:
-        st.info("No documents in this workspace/collection yet. Upload a file above to get started.")
+        if IS_COMMUNITY_CLOUD:
+            st.info(
+                "No documents have been added to this session yet. "
+                "Attach a PDF, DOCX, TXT or image using the chat composer to build your temporary knowledge library."
+            )
+        else:
+            st.info("No documents in this workspace/collection yet. Upload a file above to get started.")
     else:
         st.caption(f"Documents in scope: **{lib_data['total_documents']}**")
-        sample_ids = set(st.session_state.get("cloud_sample_file_ids") or [])
         for doc in lib_data["documents"]:
             fid = doc["file_id"]
             with st.container(border=True):
                 dc1, dc2 = st.columns([4, 1])
                 status_txt = doc.get("index_status") or "indexed"
                 dc1.markdown(f"**{doc['file_name']}**")
-                origin_tag = ""
-                if IS_COMMUNITY_CLOUD:
-                    origin_tag = " | `Bundled sample (read-only)`" if fid in sample_ids else " | `Session upload (temporary)`"
+                origin_tag = " | `Session upload (temporary)`" if IS_COMMUNITY_CLOUD else ""
                 dc1.caption(
                     f"Type: `{doc['file_type'].upper()}` | Size: {_format_size(doc.get('file_size_bytes'))} | "
                     f"Status: `{status_txt}`{origin_tag}"

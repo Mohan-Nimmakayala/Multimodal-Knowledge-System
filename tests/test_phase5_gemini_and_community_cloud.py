@@ -306,12 +306,17 @@ class TestCommunityCloudProfileAndUI:
         )
         assert proc.returncode == 0, proc.stderr
 
-    def test_community_cloud_app_test_seeds_sample_corpus_and_enforces_readonly_ui(
+    def test_community_cloud_app_test_starts_empty_and_isolated(
         self, monkeypatch, tmp_path
     ):
         from streamlit.testing.v1 import AppTest
 
         cloud_data = tmp_path / "cloud_data"
+        # Simulate legacy v1 session directory that must not be read by sessions_v2
+        legacy_dir = cloud_data / "sessions" / "legacy_sid" / "vector_store"
+        legacy_dir.mkdir(parents=True, exist_ok=True)
+        (legacy_dir / "legacy_marker.txt").write_text("old sample data", encoding="utf-8")
+
         monkeypatch.setenv("APP_PROFILE", "community_cloud")
         monkeypatch.setenv("APP_DATA_DIR", str(cloud_data))
         monkeypatch.setattr(Config, "APP_PROFILE", "community_cloud")
@@ -339,28 +344,29 @@ class TestCommunityCloudProfileAndUI:
         sidebar_markdown = " ".join(m.value for m in at.sidebar.markdown)
         assert "Recent Chats" not in sidebar_markdown
 
-        # Sample corpus should have been seeded into the session-isolated ChromaDB
+        # Fresh session must start with zero indexed documents in sessions_v2
         from src.indexing.vector_store import VectorStore
 
         sid = at.session_state["cloud_session_id"]
         assert sid
         store = VectorStore(
-            persist_dir=cloud_data / "sessions" / sid / "vector_store",
+            persist_dir=cloud_data / "sessions_v2" / sid / "vector_store",
             collection_name=f"kb_session_{sid[:16]}",
         )
-        assert store.count() > 0
+        assert store.count() == 0
 
         # Chat composer in community_cloud must allow file attachments
         assert len(at.chat_input) == 1
 
-        # Switch to Knowledge Library view and verify read-only sample protection
+        # Switch to Knowledge Library view and verify empty state & protection
         lib_btns = [b for b in at.sidebar.button if "Knowledge Library" in b.label]
         assert lib_btns
         lib_btns[0].click().run()
         assert not at.exception
         info_texts = " ".join(i.value for i in at.info)
-        assert "read-only" in info_texts.lower()
-        assert "isolated" in info_texts.lower()
+        assert "empty knowledge library" in info_texts.lower()
+        assert "no documents have been added to this session yet" in info_texts.lower()
+        assert "bundled sample" not in info_texts.lower()
         btn_labels = [b.label for b in at.button]
         assert not any("Clear Entire Library" in lbl for lbl in btn_labels)
         assert not any(lbl == "Remove" for lbl in btn_labels)
@@ -494,6 +500,10 @@ class TestCommunityCloudProfileAndUI:
         assert "align-self: center;" in app_src
         assert "position: absolute" not in app_src
         assert "position: fixed" not in app_src
+        assert "_seed_community_cloud_sample_corpus" not in app_src
+        assert "cloud_sample_file_ids" not in app_src
+        assert "Bundled sample" not in app_src
+        assert 'CLOUD_SESSION_NAMESPACE = "sessions_v2"' in app_src
 
         cloud_doc = (Path(__file__).resolve().parent.parent / "deployment" / "community_cloud.md").read_text(
             encoding="utf-8"
