@@ -1,6 +1,7 @@
 import os
 import sys
 import tempfile
+import uuid
 from pathlib import Path
 
 import streamlit as st
@@ -109,10 +110,49 @@ def get_embedding_service() -> EmbeddingService:
     return EmbeddingService()
 
 
-def get_vector_store() -> VectorStore:
+def get_runtime_storage_paths(
+    session_id: str | None = None,
+    base_data_dir: Path | None = None,
+) -> dict:
+    """Return storage paths isolated per browser session in Community Cloud mode."""
+    if Config.APP_PROFILE != "community_cloud":
+        return {
+            "session_id": "",
+            "session_root": Config.DATA_DIR,
+            "chroma_persist_dir": Config.CHROMA_PERSIST_DIR,
+            "chroma_collection_name": Config.CHROMA_COLLECTION_NAME,
+            "upload_dir": Config.UPLOAD_DIR,
+            "library_manifest_path": Config.LIBRARY_MANIFEST_PATH,
+            "workspace_manifest_path": Config.WORKSPACE_MANIFEST_PATH,
+            "lexical_index_dir": Config.LEXICAL_INDEX_DIR,
+            "visual_analysis_dir": Config.VISUAL_ANALYSIS_DIR,
+            "document_versions_dir": Config.DOCUMENT_VERSIONS_DIR,
+        }
+
+    sid = (session_id or st.session_state.get("cloud_session_id") or "").strip()
+    if not sid:
+        sid = uuid.uuid4().hex
+        st.session_state["cloud_session_id"] = sid
+    root = (base_data_dir or Config.DATA_DIR) / "sessions" / sid
+    return {
+        "session_id": sid,
+        "session_root": root,
+        "chroma_persist_dir": root / "vector_store",
+        "chroma_collection_name": f"kb_session_{sid[:16]}",
+        "upload_dir": root / "uploads",
+        "library_manifest_path": root / "library_manifest.json",
+        "workspace_manifest_path": root / "workspace_manifest.json",
+        "lexical_index_dir": root / "lexical_index",
+        "visual_analysis_dir": root / "visual_analysis",
+        "document_versions_dir": root / "document_versions",
+    }
+
+
+def get_vector_store(storage: dict | None = None) -> VectorStore:
+    paths = storage or get_runtime_storage_paths()
     return VectorStore(
-        persist_dir=Config.CHROMA_PERSIST_DIR,
-        collection_name=Config.CHROMA_COLLECTION_NAME,
+        persist_dir=paths["chroma_persist_dir"],
+        collection_name=paths["chroma_collection_name"],
     )
 
 
@@ -149,8 +189,44 @@ st.set_page_config(page_title="Multimodal Knowledge Assistant", layout="wide")
 st.markdown(
     """
     <style>
-    .block-container { padding-top: 1.5rem; padding-bottom: 2rem; max-width: 960px; }
-    [data-testid="stSidebar"] { min-width: 270px; max-width: 310px; }
+    [data-testid="stMainBlockContainer"],
+    [data-testid="stBottomBlockContainer"] {
+        width: 100%;
+        max-width: min(1280px, 100%);
+        margin-left: auto;
+        margin-right: auto;
+        padding-left: clamp(0.75rem, 2.5vw, 2.25rem);
+        padding-right: clamp(0.75rem, 2.5vw, 2.25rem);
+        box-sizing: border-box;
+    }
+    [data-testid="stMainBlockContainer"] {
+        padding-top: 1.5rem;
+        padding-bottom: 2rem;
+    }
+    [data-testid="stBottom"] {
+        width: 100%;
+        box-sizing: border-box;
+    }
+    [data-testid="stChatInput"] {
+        width: 100%;
+        max-width: 100%;
+        box-sizing: border-box;
+    }
+    [data-testid="stChatInputSubmitButton"] {
+        align-self: center;
+        flex-shrink: 0;
+    }
+    @media (min-width: 769px) {
+        [data-testid="stSidebar"] { min-width: 270px; max-width: 310px; }
+    }
+    @media (max-width: 768px) {
+        [data-testid="stMainBlockContainer"],
+        [data-testid="stBottomBlockContainer"] {
+            max-width: 100%;
+            padding-left: 0.75rem;
+            padding-right: 0.75rem;
+        }
+    }
     .welcome-box { text-align: center; padding: 3.5rem 1rem 2rem 1rem; }
     .welcome-title { font-size: 2rem; font-weight: 600; margin-bottom: 0.4rem; }
     .welcome-sub { opacity: 0.72; font-size: 1rem; }
@@ -175,20 +251,23 @@ defaults = {
     "library_feedback": None,
     "pending_action": None,
     "session_messages": [],
+    "cloud_session_id": uuid.uuid4().hex,
+    "cloud_sample_file_ids": [],
 }
 for k, v in defaults.items():
     if k not in st.session_state:
         st.session_state[k] = v
 
 IS_COMMUNITY_CLOUD = Config.APP_PROFILE == "community_cloud"
+STORAGE = get_runtime_storage_paths()
 
 
-def _seed_community_cloud_sample_corpus(store: VectorStore) -> None:
+def _seed_community_cloud_sample_corpus(store: VectorStore, storage: dict) -> list[str]:
     if store.count() > 0:
-        return
+        return list(st.session_state.get("cloud_sample_file_ids") or [])
     sample_dir = PROJECT_ROOT / "sample_data"
     if not sample_dir.is_dir():
-        return
+        return []
     sample_names = (
         "sample_policy.pdf",
         "sample_guide.docx",
@@ -197,17 +276,27 @@ def _seed_community_cloud_sample_corpus(store: VectorStore) -> None:
         "sample_notice.jpg",
     )
     embedder = get_embedding_service()
+    seeded_ids: list[str] = []
     for fname in sample_names:
         fpath = sample_dir / fname
         if fpath.is_file():
-            upload_and_index_file(
+            res = upload_and_index_file(
                 fname,
                 fpath.read_bytes(),
                 embedding_service=embedder,
                 vector_store=store,
+                upload_dir=storage["upload_dir"],
+                manifest_path=storage["library_manifest_path"],
+                visual_analysis_dir=storage["visual_analysis_dir"],
+                lexical_index_dir=storage["lexical_index_dir"],
                 workspace_id=DEFAULT_WORKSPACE_ID,
                 collection_id=DEFAULT_COLLECTION_ID,
+                workspace_manifest_path=storage["workspace_manifest_path"],
             )
+            if res.get("success") and res.get("file_id"):
+                seeded_ids.append(res["file_id"])
+    st.session_state["cloud_sample_file_ids"] = seeded_ids
+    return seeded_ids
 
 
 if "startup_initialized" not in st.session_state:
@@ -218,18 +307,18 @@ if "startup_initialized" not in st.session_state:
     except Exception:
         pass
     try:
-        s_mig = get_vector_store()
+        s_mig = get_vector_store(STORAGE)
         migrate_legacy_data(
             vector_store=s_mig,
-            library_manifest_path=Config.LIBRARY_MANIFEST_PATH,
-            workspace_manifest_path=Config.WORKSPACE_MANIFEST_PATH,
+            library_manifest_path=STORAGE["library_manifest_path"],
+            workspace_manifest_path=STORAGE["workspace_manifest_path"],
         )
         migrate_versioning_data(
             vector_store=s_mig,
-            manifest_path=Config.LIBRARY_MANIFEST_PATH,
+            manifest_path=STORAGE["library_manifest_path"],
         )
         if IS_COMMUNITY_CLOUD:
-            _seed_community_cloud_sample_corpus(s_mig)
+            _seed_community_cloud_sample_corpus(s_mig, STORAGE)
     except Exception:
         pass
     if Config.CONVERSATION_PERSISTENCE_ENABLED:
@@ -284,7 +373,7 @@ if isinstance(pending, dict):
         st.session_state["ui_view"] = pending.get("view", "chat")
 
 try:
-    workspaces = list_workspaces(Config.WORKSPACE_MANIFEST_PATH)
+    workspaces = list_workspaces(STORAGE["workspace_manifest_path"])
 except Exception as exc:
     workspaces = []
     st.sidebar.error(f"Workspace error: {exc}")
@@ -297,7 +386,7 @@ if ws_ids and st.session_state["active_workspace_id"] not in ws_map:
 
 active_ws_id = st.session_state["active_workspace_id"]
 active_ws_name = ws_map.get(active_ws_id, {}).get("name", "Default Workspace")
-ws_cols = list_collections(active_ws_id, Config.WORKSPACE_MANIFEST_PATH) if ws_ids else []
+ws_cols = list_collections(active_ws_id, STORAGE["workspace_manifest_path"]) if ws_ids else []
 col_map = {c["collection_id"]: c for c in ws_cols}
 col_options = ["__ALL__"] + [c["collection_id"] for c in ws_cols]
 
@@ -460,10 +549,11 @@ def _render_source_preview_panel(selected_cite: dict) -> None:
             st.rerun()
 
         resolved = resolve_source_file(
-            file_id=selected_cite.get("file_id"),
-            file_name=selected_cite.get("file_name"),
-            version_id=selected_cite.get("version_id"),
-            manifest_path=Config.LIBRARY_MANIFEST_PATH,
+            selected_cite,
+            upload_dir=STORAGE["upload_dir"],
+            manifest_path=STORAGE["library_manifest_path"],
+            visual_analysis_dir=STORAGE["visual_analysis_dir"],
+            versions_dir=STORAGE["document_versions_dir"],
         )
         if not resolved["success"]:
             st.warning(resolved["error"])
@@ -540,7 +630,7 @@ def _process_uploaded_files(files: list, target_col_id: str | None) -> list[dict
         return [{"success": False, "file_name": "", "error": "Select or create a collection before uploading."}]
     try:
         embedder = get_embedding_service()
-        store = get_vector_store()
+        store = get_vector_store(STORAGE)
     except Exception as exc:
         return [{"success": False, "file_name": "", "error": f"Failed to initialize document processor: {exc}"}]
 
@@ -552,8 +642,13 @@ def _process_uploaded_files(files: list, target_col_id: str | None) -> list[dict
             raw_bytes,
             embedding_service=embedder,
             vector_store=store,
+            upload_dir=STORAGE["upload_dir"],
+            manifest_path=STORAGE["library_manifest_path"],
+            visual_analysis_dir=STORAGE["visual_analysis_dir"],
+            lexical_index_dir=STORAGE["lexical_index_dir"],
             workspace_id=active_ws_id,
             collection_id=target_col_id,
+            workspace_manifest_path=STORAGE["workspace_manifest_path"],
         )
         results.append(res)
     return results
@@ -571,7 +666,10 @@ if st.session_state["ui_view"] == "library":
     st.caption(f"Scope: **{active_ws_name} → {active_col_name}** | Supported: PDF, DOCX, TXT, PNG, JPG, JPEG | Max file size: {Config.MAX_FILE_SIZE_MB} MB per file")
 
     if IS_COMMUNITY_CLOUD:
-        st.info("Hosted Community Cloud demo: the sample Knowledge Library is read-only and temporary.")
+        st.info(
+            "Hosted Community Cloud demo: bundled sample documents are read-only. "
+            "Documents you attach in the chat composer are temporary and isolated to your current browser session."
+        )
     else:
         uploaded_files = st.file_uploader(
             "Upload documents or images",
@@ -601,9 +699,10 @@ if st.session_state["ui_view"] == "library":
         st.session_state["library_feedback"] = None
 
     try:
-        lib_store = get_vector_store()
+        lib_store = get_vector_store(STORAGE)
         lib_data = list_library(
             vector_store=lib_store,
+            manifest_path=STORAGE["library_manifest_path"],
             workspace_id=active_ws_id,
             collection_id=active_col_id,
         )
@@ -617,15 +716,19 @@ if st.session_state["ui_view"] == "library":
         st.info("No documents in this workspace/collection yet. Upload a file above to get started.")
     else:
         st.caption(f"Documents in scope: **{lib_data['total_documents']}**")
+        sample_ids = set(st.session_state.get("cloud_sample_file_ids") or [])
         for doc in lib_data["documents"]:
             fid = doc["file_id"]
             with st.container(border=True):
                 dc1, dc2 = st.columns([4, 1])
                 status_txt = doc.get("index_status") or "indexed"
                 dc1.markdown(f"**{doc['file_name']}**")
+                origin_tag = ""
+                if IS_COMMUNITY_CLOUD:
+                    origin_tag = " | `Bundled sample (read-only)`" if fid in sample_ids else " | `Session upload (temporary)`"
                 dc1.caption(
                     f"Type: `{doc['file_type'].upper()}` | Size: {_format_size(doc.get('file_size_bytes'))} | "
-                    f"Status: `{status_txt}`"
+                    f"Status: `{status_txt}`{origin_tag}"
                 )
                 if not IS_COMMUNITY_CLOUD and dc2.button("Remove", key=f"rm_doc_{fid}", use_container_width=True):
                     st.session_state["pending_delete_doc_id"] = fid
@@ -733,42 +836,39 @@ else:
     if IS_COMMUNITY_CLOUD:
         st.caption(
             f"Scope: **{active_ws_name} → {active_col_name}** | "
-            "Hosted demo: temporary session chat & read-only sample library"
-        )
-        composer_val = st.chat_input(
-            "Ask a question about the sample documents...",
-            accept_file=False,
-            key="chat_composer",
+            f"Attach PDF, DOCX, TXT, PNG, JPG, JPEG (max {Config.MAX_FILE_SIZE_MB} MB) — "
+            "temporary & isolated to this browser session"
         )
     else:
         st.caption(
             f"Scope: **{active_ws_name} → {active_col_name}** | "
             f"Attach PDF, DOCX, TXT, PNG, JPG, JPEG (max {Config.MAX_FILE_SIZE_MB} MB)"
         )
-        composer_val = st.chat_input(
-            "Ask a question or attach documents...",
-            accept_file="multiple",
-            file_type=[ext.lstrip(".") for ext in Config.SUPPORTED_EXTENSIONS],
-            max_upload_size=Config.MAX_FILE_SIZE_MB,
-            key="chat_composer",
-        )
+
+    composer_val = st.chat_input(
+        "Ask a question or attach documents...",
+        accept_file="multiple",
+        file_type=[ext.lstrip(".") for ext in Config.SUPPORTED_EXTENSIONS],
+        max_upload_size=Config.MAX_FILE_SIZE_MB,
+        key="chat_composer",
+    )
 
     if composer_val is not None:
         if hasattr(composer_val, "text"):
             user_text = (composer_val.text or "").strip()
-            attached_files = list(composer_val.files or []) if not IS_COMMUNITY_CLOUD else []
+            attached_files = list(composer_val.files or [])
         else:
             user_text = str(composer_val).strip()
             attached_files = []
 
         if attached_files:
-            target_col = active_col_id or (ws_cols[0]["collection_id"] if ws_cols else None)
+            target_col = active_col_id or (ws_cols[0]["collection_id"] if ws_cols else DEFAULT_COLLECTION_ID)
             with st.spinner("Uploading and indexing attachments..."):
                 st.session_state["upload_feedback"] = _process_uploaded_files(attached_files, target_col)
 
         if user_text:
             try:
-                qa_store = get_vector_store()
+                qa_store = get_vector_store(STORAGE)
             except Exception as exc:
                 st.error(f"Knowledge store unavailable: {exc}")
                 qa_store = None
@@ -815,7 +915,7 @@ else:
                         vector_store=qa_store,
                         answer_generator=generator,
                         retrieval_mode=Config.RETRIEVAL_MODE,
-                        lexical_index_dir=Config.LEXICAL_INDEX_DIR,
+                        lexical_index_dir=STORAGE["lexical_index_dir"],
                         workspace_id=active_ws_id,
                         collection_id=active_col_id,
                         conversation_messages=prior_msgs,

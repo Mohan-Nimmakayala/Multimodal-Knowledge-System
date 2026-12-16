@@ -334,19 +334,153 @@ class TestCommunityCloudProfileAndUI:
         sidebar_markdown = " ".join(m.value for m in at.sidebar.markdown)
         assert "Recent Chats" not in sidebar_markdown
 
-        # Sample corpus should have been seeded into temporary ChromaDB
+        # Sample corpus should have been seeded into the session-isolated ChromaDB
         from src.indexing.vector_store import VectorStore
 
-        store = VectorStore()
+        sid = at.session_state["cloud_session_id"]
+        assert sid
+        store = VectorStore(
+            persist_dir=cloud_data / "sessions" / sid / "vector_store",
+            collection_name=f"kb_session_{sid[:16]}",
+        )
         assert store.count() > 0
 
-        # Switch to Knowledge Library view and verify read-only mode
+        # Chat composer in community_cloud must allow file attachments
+        assert len(at.chat_input) == 1
+
+        # Switch to Knowledge Library view and verify read-only sample protection
         lib_btns = [b for b in at.sidebar.button if "Knowledge Library" in b.label]
         assert lib_btns
         lib_btns[0].click().run()
         assert not at.exception
         info_texts = " ".join(i.value for i in at.info)
         assert "read-only" in info_texts.lower()
+        assert "isolated" in info_texts.lower()
         btn_labels = [b.label for b in at.button]
         assert not any("Clear Entire Library" in lbl for lbl in btn_labels)
         assert not any(lbl == "Remove" for lbl in btn_labels)
+
+    def test_community_cloud_sessions_are_isolated_for_upload_retrieval_and_preview(
+        self, monkeypatch, tmp_path
+    ):
+        import sys
+        from src.indexing.embedding_service import EmbeddingService
+        from src.indexing.vector_store import VectorStore
+        from src.services.library_service import list_library, upload_and_index_file
+        from src.services.question_service import answer_question
+        from src.services.source_preview_service import resolve_source_file
+
+        frontend_dir = Path(__file__).resolve().parent.parent / "frontend"
+        if str(frontend_dir) not in sys.path:
+            sys.path.insert(0, str(frontend_dir))
+        import app as frontend_app
+
+        cloud_data = tmp_path / "cloud_sessions_data"
+        monkeypatch.setattr(Config, "APP_PROFILE", "community_cloud")
+        monkeypatch.setattr(Config, "DATA_DIR", cloud_data)
+        monkeypatch.setattr(Config, "LLM_PROVIDER", "")
+        monkeypatch.setattr(Config, "LLM_API_KEY", "")
+        monkeypatch.setattr(Config, "RERANKER_ENABLED", False)
+        monkeypatch.setattr(Config, "QUERY_REFINEMENT_ENABLED", False)
+        monkeypatch.setattr(Config, "ENABLE_IMAGE_VISION", False)
+        monkeypatch.setattr(Config, "ANALYTICS_ENABLED", False)
+
+        paths_a = frontend_app.get_runtime_storage_paths("session_alpha_11111111", cloud_data)
+        paths_b = frontend_app.get_runtime_storage_paths("session_beta_22222222", cloud_data)
+
+        assert paths_a["chroma_persist_dir"] != paths_b["chroma_persist_dir"]
+        assert paths_a["chroma_collection_name"] != paths_b["chroma_collection_name"]
+        assert paths_a["upload_dir"] != paths_b["upload_dir"]
+        assert paths_a["library_manifest_path"] != paths_b["library_manifest_path"]
+        assert paths_a["lexical_index_dir"] != paths_b["lexical_index_dir"]
+
+        embedder = EmbeddingService()
+        store_a = VectorStore(
+            persist_dir=paths_a["chroma_persist_dir"],
+            collection_name=paths_a["chroma_collection_name"],
+        )
+        store_b = VectorStore(
+            persist_dir=paths_b["chroma_persist_dir"],
+            collection_name=paths_b["chroma_collection_name"],
+        )
+
+        # Upload a unique document ONLY into session A
+        up_res = upload_and_index_file(
+            "alpha_only.txt",
+            b"Confidential session alpha token: ALPHA_SECRET_TOKEN_98765.",
+            embedding_service=embedder,
+            vector_store=store_a,
+            upload_dir=paths_a["upload_dir"],
+            manifest_path=paths_a["library_manifest_path"],
+            visual_analysis_dir=paths_a["visual_analysis_dir"],
+            lexical_index_dir=paths_a["lexical_index_dir"],
+            workspace_manifest_path=paths_a["workspace_manifest_path"],
+        )
+        assert up_res["success"] is True
+        alpha_fid = up_res["file_id"]
+
+        # Session A lists it; Session B does not
+        lib_a = list_library(vector_store=store_a, manifest_path=paths_a["library_manifest_path"])
+        lib_b = list_library(vector_store=store_b, manifest_path=paths_b["library_manifest_path"])
+        assert any(d["file_name"] == "alpha_only.txt" for d in lib_a["documents"])
+        assert not any(d["file_name"] == "alpha_only.txt" for d in lib_b["documents"])
+
+        # Session A retrieves it; Session B cannot retrieve it
+        qa_a = answer_question(
+            question="What is the ALPHA_SECRET_TOKEN_98765?",
+            embedding_service=embedder,
+            vector_store=store_a,
+            retrieval_mode="hybrid",
+            lexical_index_dir=paths_a["lexical_index_dir"],
+        )
+        assert qa_a["citations"]
+        assert any("ALPHA_SECRET_TOKEN_98765" in c.get("snippet", "") or "alpha_only.txt" in c.get("file_name", "") for c in qa_a["citations"])
+
+        qa_b = answer_question(
+            question="What is the ALPHA_SECRET_TOKEN_98765?",
+            embedding_service=embedder,
+            vector_store=store_b,
+            retrieval_mode="hybrid",
+            lexical_index_dir=paths_b["lexical_index_dir"],
+        )
+        assert qa_b["citations"] == []
+
+        # Source preview resolves in Session A and is blocked/not found in Session B
+        cite_a = qa_a["citations"][0]
+        res_a = resolve_source_file(
+            cite_a,
+            upload_dir=paths_a["upload_dir"],
+            manifest_path=paths_a["library_manifest_path"],
+            visual_analysis_dir=paths_a["visual_analysis_dir"],
+            versions_dir=paths_a["document_versions_dir"],
+        )
+        assert res_a["success"] is True
+        assert Path(res_a["file_path"]).parent == paths_a["upload_dir"].resolve()
+
+        res_b = resolve_source_file(
+            {"file_id": alpha_fid, "file_name": "alpha_only.txt"},
+            upload_dir=paths_b["upload_dir"],
+            manifest_path=paths_b["library_manifest_path"],
+            visual_analysis_dir=paths_b["visual_analysis_dir"],
+            versions_dir=paths_b["document_versions_dir"],
+        )
+        assert res_b["success"] is False
+
+    def test_upload_without_question_does_not_submit_empty_query(self):
+        app_src = (Path(__file__).resolve().parent.parent / "frontend" / "app.py").read_text(encoding="utf-8")
+        # Both local and community_cloud share the multi-file chat_input composer
+        assert 'accept_file="multiple"' in app_src
+        assert "if user_text:" in app_src
+        assert "elif attached_files:\n            st.rerun()" in app_src
+
+    def test_responsive_chat_layout_and_send_button_css(self):
+        app_src = (Path(__file__).resolve().parent.parent / "frontend" / "app.py").read_text(encoding="utf-8")
+        assert "max-width: 960px" not in app_src
+        assert '[data-testid="stMainBlockContainer"]' in app_src
+        assert '[data-testid="stBottomBlockContainer"]' in app_src
+        assert '[data-testid="stChatInput"]' in app_src
+        assert '[data-testid="stChatInputSubmitButton"]' in app_src
+        assert "@media (max-width: 768px)" in app_src
+        assert "align-self: center;" in app_src
+        assert "position: absolute" not in app_src
+        assert "position: fixed" not in app_src

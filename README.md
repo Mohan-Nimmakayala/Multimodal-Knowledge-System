@@ -120,6 +120,8 @@ For free hosted demo deployment on Streamlit Community Cloud using Google's Gemi
 - Entry point: `frontend/app.py`
 - System packages: `packages.txt` (`tesseract-ocr`, `tesseract-ocr-eng`)
 - Python dependencies: `requirements.txt`
+- **Session-Isolated Uploads:** Visitors can attach multiple documents (`PDF`, `DOCX`, `TXT`, `PNG`, `JPG`, `JPEG`, up to `20 MB`) from the chat composer. Each browser session gets an isolated temporary ChromaDB collection, upload directory, manifest, and BM25S lexical index alongside the bundled read-only sample corpus.
+- **Local vs. Cloud Profile:** `APP_PROFILE=local` (default) uses persistent `data/` storage, local Ollama/Qwen, reranking, Knowledge Graph, Agentic RAG, and persistent conversations; `APP_PROFILE=community_cloud` uses Gemini API, temporary session-isolated storage, and resource-bounded retrieval.
 - Configure `APP_PROFILE = "community_cloud"` and `GEMINI_API_KEY` in Streamlit Secrets (never commit keys to Git).
 - Full guide: [`deployment/community_cloud.md`](deployment/community_cloud.md)
 
