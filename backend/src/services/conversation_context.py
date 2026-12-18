@@ -2,10 +2,8 @@ import json
 import re
 from typing import Any
 
-import requests
-
 from config import Config
-from src.qa.ollama_client import is_local_ollama_url
+from src.qa.provider_router import execute_json_with_failover, is_any_provider_configured
 from src.retrieval.reranker import extract_technical_identifiers
 
 CONTEXTUALIZATION_SCHEMA = {
@@ -160,14 +158,12 @@ def contextualize_follow_up(
     identifiers = extract_technical_identifiers(original)
 
     try:
+        used_method = "gemini_llm"
         if llm_caller is not None:
             parsed = llm_caller(original, bounded, category)
             if isinstance(parsed, str):
                 parsed = json.loads(parsed)
-        elif use_llm and Config.LLM_PROVIDER.lower() == "ollama" and Config.OLLAMA_MODEL:
-            clean_url = (Config.OLLAMA_BASE_URL or "").strip().rstrip("/")
-            if not Config.OLLAMA_ALLOW_REMOTE and not is_local_ollama_url(clean_url):
-                raise RuntimeError("Non-local Ollama endpoint blocked.")
+        elif use_llm and is_any_provider_configured():
             resolved_timeout = int(
                 timeout if timeout is not None else Config.CONVERSATION_CONTEXT_TIMEOUT_SECONDS
             )
@@ -177,21 +173,15 @@ def contextualize_follow_up(
                 f"Latest User Question: {original}\n"
                 "Return JSON resolving any references for document search."
             )
-            payload = {
-                "model": Config.OLLAMA_MODEL,
-                "messages": [
-                    {"role": "system", "content": _CONTEXTUALIZE_SYSTEM_PROMPT},
-                    {"role": "user", "content": user_prompt},
-                ],
-                "stream": False,
-                "think": False,
-                "format": CONTEXTUALIZATION_SCHEMA,
-                "options": {"temperature": 0.0},
-            }
-            resp = requests.post(f"{clean_url}/api/chat", json=payload, timeout=resolved_timeout)
-            resp.raise_for_status()
-            raw_content = ((resp.json().get("message") or {}).get("content") or "").strip()
-            parsed = json.loads(raw_content)
+            routed = execute_json_with_failover(
+                system_prompt=_CONTEXTUALIZE_SYSTEM_PROMPT,
+                user_prompt=user_prompt,
+                timeout=resolved_timeout,
+                temperature=0.0,
+                required_keys=("requires_context", "contextualized_query", "identified_references"),
+            )
+            parsed = routed["data"]
+            used_method = f"{routed['provider']}_llm"
         else:
             return {
                 "original_question": original,
@@ -220,7 +210,7 @@ def contextualize_follow_up(
             "requires_context": req_ctx,
             "question_category": category,
             "identified_references": refs,
-            "method": "ollama_llm",
+            "method": used_method,
             "error": None,
         }
     except Exception as exc:

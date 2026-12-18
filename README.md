@@ -1,133 +1,251 @@
 # Multimodal Knowledge Intelligence System
 
-A local-first, chat-first AI knowledge assistant that ingests PDF, DOCX, TXT, PNG, and JPG/JPEG files, indexes their structure-aware text, OCR, and visual diagram content, and answers natural-language questions with verifiable source citations and original-document previews.
+A local-first, conversation-centric multimodal AI knowledge assistant that ingests PDF, DOCX, TXT, PNG, and JPEG documents, indexes structure-aware text, OCR, and visual diagram content, retrieves relevant evidence via hybrid dense + lexical search, and generates source-grounded answers with clickable citations and original-document previews.
 
-## Problem Statement
+---
 
-Searching across heterogeneous local documents, scanned pages, tables, and diagrams manually is slow and error-prone. Standard keyword search misses paraphrased concepts, while ungrounded LLMs fabricate facts. This system combines local semantic retrieval, lexical search, Knowledge Graph traversal, Cross-Encoder reranking, and strict citation verification so every claim is traceable to its source passage.
+## A. Project Overview
 
-## Key Capabilities
+The **Multimodal Knowledge Intelligence System** enables users to upload documents and images, organize chats independently or inside optional workspaces, and ask natural-language questions grounded strictly in their uploaded material.
 
-- **Chat-First Assistant UI:** Modern dark-mode conversational interface (`frontend/app.py`) with lazy chat creation, persistent multi-turn history, cross-workspace chat switching, and integrated file attachments.
-- **Multimodal Ingestion & OCR:** Structure-aware extraction for PDF (PyMuPDF), DOCX (`python-docx`), TXT/Markdown, and PNG/JPG/JPEG via Tesseract OCR plus local Qwen vision diagram analysis.
-- **Hybrid, Graph & Agentic Retrieval:**
-  - Dense semantic retrieval (`sentence-transformers/all-MiniLM-L6-v2` + ChromaDB)
-  - Unicode-aware BM25S lexical search (`bm25s`)
-  - Reciprocal Rank Fusion (RRF) + Cross-Encoder reranking (`cross-encoder/ms-marco-MiniLM-L6-v2`)
-  - Provenance-aware SQLite Knowledge Graph & bounded Graph RAG (`APP_DATA_DIR/knowledge_graph/graph.db`)
-  - Bounded Agentic RAG controller with strict tool allowlists and execution budgets
-  - Multilingual cross-lingual retrieval (`intfloat/multilingual-e5-small`) across English, Hindi, Telugu, and Tamil
-- **Grounded Answers & Source Previews:** Local Ollama/Qwen (`qwen3.5:4b`) generation with `[C#]` citation validation, insufficient-evidence abstention, retrieval-only fallback, and interactive PDF/DOCX/TXT/Image previews.
-- **Workspaces, Collections & Versioning:** Scoped retrieval isolation, SHA-256 duplicate detection, immutable document versions, and local SQLite analytics/evaluation (`src/analytics/`).
+Implemented capabilities:
+- **Document Ingestion & Extraction:** PDF (PyMuPDF), DOCX (`python-docx`), TXT/Markdown, and PNG/JPG/JPEG (Tesseract OCR + Gemini/Groq Vision).
+- **Indexing:** Structure-aware chunking, Sentence-Transformers embeddings, persistent ChromaDB vector storage, and BM25S lexical indexing.
+- **Hybrid Retrieval & Grounding:** Dense + BM25S + Reciprocal Rank Fusion (RRF), Cross-Encoder reranking, evidence relevance gating, `[C#]` citation validation, and `insufficient_evidence` abstention.
+- **Interactive UI:** React + Vite chat-first interface with source previews and retrieval/provider diagnostics.
 
-## Directory Structure
+*Future possibilities (not yet exposed in the React UI or multi-tenant production):* dedicated Knowledge Graph/Analytics UI dashboards, multi-user authentication/RBAC, and horizontally scaled shared storage.
+
+---
+
+## B. Key Features
+
+- **Multimodal Document Support:** PDF, DOCX, TXT, PNG, and JPG/JPEG ingestion (max `20 MB` per file).
+- **OCR & Vision Analysis:** Tesseract OCR for readable text in images plus Gemini/Groq multimodal Vision analysis for diagrams, flowcharts, and infographics.
+- **Hybrid Search & Reranking:** Dense vector search (`sentence-transformers/all-MiniLM-L6-v2` + ChromaDB), BM25S lexical search, RRF fusion, and Cross-Encoder reranking (`cross-encoder/ms-marco-MiniLM-L6-v2`).
+- **Grounded Question Answering:** Strict evidence-only prompting, `[C#]` citation validation, and automatic abstention (`insufficient_evidence`) when documents lack supporting evidence.
+- **Conversation-Centric Organization:**
+  - **All chats (Standalone Conversations):** Each standalone conversation owns an isolated private **Conversation Library**.
+  - **Optional Workspaces:** Related conversations can be grouped under a workspace and share that workspace's **Workspace Library**.
+  - **Conversation Movement:** Move standalone conversations into a workspace (with explicit document-merge confirmation) or detach workspace conversations back to standalone scope.
+- **Four Response Styles:** `Balanced`, `Concise`, `Detailed`, and `Structured` — applied consistently across primary and fallback providers.
+- **Gemini Primary & Groq Automatic Failover:** Google Gemini (`GEMINI_MODEL`) as primary provider with automatic failover to Groq (`GROQ_TEXT_MODEL`, `GROQ_VISION_MODEL`) on eligible failures (`missing_credentials`, `401`/`403`, `429`, `5xx`, timeout, connection error, malformed JSON).
+- **Source Previews & Diagnostics:** Page-level PDF image previews, DOCX/TXT section/table/line previews, image previews, and expandable retrieval/provider diagnostics.
+
+---
+
+## C. Technology Stack
+
+- **Backend:** Python 3.12, FastAPI, Uvicorn, Pydantic, `python-dotenv`, `requests`, PyMuPDF, `python-docx`, `pytesseract`, Pillow.
+- **Retrieval & AI/ML:** Sentence-Transformers (`all-MiniLM-L6-v2`), ChromaDB, BM25S, Cross-Encoder (`ms-marco-MiniLM-L6-v2`), Tesseract OCR, Google Gemini API (OpenAI-compatible endpoint), Groq API.
+- **Frontend:** React 19, Vite 6, JavaScript (ES modules / JSX), Tailwind CSS v4, shadcn/ui (Radix UI + CVA), Lucide React, `react-markdown`, `remark-gfm`, `rehype-highlight`, Vitest + React Testing Library.
+
+---
+
+## D. Architecture
+
+```mermaid
+flowchart LR
+    U[User] --> FE[React + Vite Frontend]
+    FE -->|/api/*| API[FastAPI Backend]
+    API --> SCOPE[Canonical Conversation & Scope Resolution]
+    SCOPE --> RET[Hybrid Retrieval: ChromaDB + BM25S + RRF + Reranker]
+    RET --> GATE[Evidence Gate]
+    GATE -->|Sufficient| QA[Grounded AnswerGenerator]
+    GATE -->|Insufficient| ABSTAIN[Grounded Abstention]
+    QA --> ROUTER{Provider Router}
+    ROUTER -->|Primary| GEM[Gemini API]
+    ROUTER -->|Eligible Failure| GROQ[Groq API]
+    GEM --> CITE[Citation Validation & Response]
+    GROQ --> CITE
+```
+
+**Document Processing Flow:**
 
 ```text
-├── frontend/
-│   └── app.py                     # Chat-first Streamlit UI entry point
+Document Upload -> Validation & Storage -> Extraction / Tesseract OCR / Vision
+-> Structure-Aware Chunking -> Sentence-Transformers Embeddings
+-> ChromaDB + BM25S Index -> Hybrid Retrieval -> Evidence Validation -> Cited Answer
+```
+
+---
+
+## E. Repository Structure
+
+```text
 ├── backend/
-│   ├── config.py                  # Centralized environment & APP_DATA_DIR configuration
-│   ├── runtime_health.py          # Startup storage and inference health checks
+│   ├── config.py                    # Project-root .env loading and runtime configuration
+│   ├── runtime_health.py            # Startup storage and provider readiness checks
+│   ├── api/
+│   │   ├── main.py                  # FastAPI app, CORS, lifespan, exception handlers
+│   │   ├── schemas.py               # Pydantic request/response schemas
+│   │   ├── dependencies/            # RuntimeResourceManager & session storage
+│   │   └── routers/                 # health, workspaces, conversations, documents, sources, chat
 │   └── src/
-│       ├── ingestion/             # File validation, PDF/DOCX/TXT extraction, OCR & vision
-│       ├── processing/            # Text cleaning and structure-aware chunking
-│       ├── indexing/              # English & multilingual embeddings and ChromaDB stores
-│       ├── retrieval/             # Dense, BM25S, hybrid RRF, query refiner, Cross-Encoder
-│       ├── knowledge_graph/       # SQLite GraphStore, extractor, builder, Graph RAG
-│       ├── agentic_rag/           # Bounded agent controller, tool registry, planner, assessor
-│       ├── analytics/             # Local SQLite telemetry, metrics, and evaluation runner
-│       ├── qa/                    # Grounded AnswerGenerator and Ollama client
-│       └── services/              # Library, workspace, collection, version, preview, chat services
-├── deployment/
-│   ├── Dockerfile                 # Production container image (Python 3.12 + Tesseract)
-│   └── deployment_readiness.md    # Architecture, backup/restore, and security guide
-├── .streamlit/
-│   └── config.toml                # 20 MB upload limit and dark theme
-├── tests/                         # Pytest suite (154 automated tests)
-├── docs/                          # Architecture, roadmap, and stage reports
-├── .env.example                   # Safe environment variable template
-├── .dockerignore                  # Excludes secrets, venv, and runtime data
-└── requirements.txt               # Python dependencies
+│       ├── ingestion/               # Validation, PDF/DOCX/TXT extraction, OCR, Vision
+│       ├── processing/              # Text cleaning & structure-aware chunking
+│       ├── indexing/                # Embeddings & ChromaDB vector stores
+│       ├── retrieval/               # Dense, BM25S, hybrid RRF, reranker, evidence gate
+│       ├── qa/                      # AnswerGenerator, gemini_client, groq_client, provider_router
+│       ├── services/                # Workspace, conversation, library, migration, preview, QA
+│       ├── knowledge_graph/         # SQLite GraphStore, extractor, builder, query planner
+│       ├── agentic_rag/             # Bounded agentic RAG planner & assessor
+│       └── analytics/               # Local SQLite telemetry & evaluation store
+├── frontend/
+│   ├── index.html
+│   ├── package.json
+│   ├── vite.config.js               # Proxies /api -> http://127.0.0.1:8000
+│   └── src/
+│       ├── App.jsx
+│       ├── contexts/AppContext.jsx  # Authoritative scope & race-safe conversation state
+│       ├── lib/api.js               # Fetch API client
+│       └── components/              # ui/, layout/, sidebar/, chat/, library/, sources/
+├── tests/                           # Backend unit & FastAPI integration test suite
+├── sample_data/                     # Synthetic sample documents for testing
+├── deployment/                      # Deployment notes (see Deployment Readiness)
+├── .env.example                     # Backend environment variable template (no secrets)
+└── requirements.txt                 # Python dependencies
 ```
 
-## Technology Stack
+---
 
-| Component | Technology |
-|---|---|
-| Frontend | Streamlit (`>=1.68.0`) |
-| Backend | Python (`3.12`) |
-| Extraction & OCR | PyMuPDF, `python-docx`, Pillow, Tesseract OCR (`eng`) |
-| Embeddings & Reranking | `sentence-transformers/all-MiniLM-L6-v2`, `intfloat/multilingual-e5-small`, `cross-encoder/ms-marco-MiniLM-L6-v2` |
-| Vector & Lexical Search | ChromaDB (`PersistentClient`), `bm25s` |
-| Graph & Analytics Storage | Embedded SQLite (`WAL` mode) |
-| Local LLM / Vision | Ollama (`qwen3.5:4b`) or OpenAI-compatible endpoint |
+## F. Prerequisites
 
-## Environment Configuration
+- **Python:** 3.12+ (verified on Python 3.12.10)
+- **Node.js & npm:** Node.js 20+ and npm (verified on Node v24.18.0, npm 11.18.0)
+- **Tesseract OCR:** Installed and available on `PATH` (or configured via `TESSERACT_CMD`) for PNG/JPEG text extraction
 
-Copy `.env.example` to `.env` for local overrides (never commit `.env`):
+---
 
-- `APP_ENV`: `development` or `production`
-- `APP_DATA_DIR`: Central persistent data root (default `data`, `/data` in Docker)
-- `LLM_PROVIDER`: `ollama` (default), `openai_compatible`, or empty for retrieval-only mode
-- `OLLAMA_BASE_URL` / `OLLAMA_MODEL` / `OLLAMA_ALLOW_REMOTE`: Ollama endpoint (`http://localhost:11434`, `qwen3.5:4b`)
-- `MAX_FILE_SIZE_MB`: `20` (synchronized with `.streamlit/config.toml`)
+## G. Local Installation and Setup
 
-## Local Setup & Launch
+### 1. Backend Environment (Windows PowerShell)
 
-1. **Create and activate virtual environment (Python 3.12):**
-   ```powershell
-   python -m venv .venv
-   .\.venv\Scripts\Activate.ps1
-   pip install -r requirements.txt
-   ```
-2. **Install Tesseract OCR** (`eng` language data) and ensure `tesseract` is on `PATH` (or set `TESSERACT_CMD`).
-3. **Start Ollama (optional, for local Qwen synthesis & vision):**
-   ```powershell
-   ollama serve
-   ollama pull qwen3.5:4b
-   ```
-4. **Launch Streamlit from the repository root:**
-   ```powershell
-   .\.venv\Scripts\python.exe -m streamlit run frontend/app.py
-   ```
-
-## Docker Build & Run
-
-Build from the repository root using `deployment/Dockerfile`:
-
-```bash
-docker build -f deployment/Dockerfile -t mkis-app .
-docker run -d -p 8501:8501 \
-  -v mkis_data:/data \
-  -e APP_DATA_DIR=/data \
-  -e OLLAMA_BASE_URL=http://host.docker.internal:11434 \
-  -e OLLAMA_ALLOW_REMOTE=true \
-  mkis-app
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
 ```
 
-## Testing
+### 2. Frontend Dependencies
 
-Run the full automated test suite from the repository root:
+```powershell
+cd frontend
+npm install
+```
+
+### 3. Environment File
+
+Copy `.env.example` to `.env` in the **repository root** and populate your backend credentials. Optionally copy `frontend/.env.example` to `frontend/.env` if overriding `VITE_API_BASE_URL`.
+
+---
+
+## H. Environment Variables
+
+Provider API keys are **backend-only** and must never be placed in `frontend/.env` or any `VITE_*` variable. Refer to `.env.example` for all supported variables:
+
+| Variable | Description | Example / Default |
+|---|---|---|
+| `GEMINI_API_KEY` | Google Gemini API key (backend-only) | `your_gemini_api_key` |
+| `GEMINI_MODEL` | Primary Gemini model identifier | `gemini-3.6-flash` |
+| `GROQ_API_KEY` | Groq API key for automatic fallback (backend-only) | `your_groq_api_key` |
+| `GROQ_BASE_URL` | Groq OpenAI-compatible base URL | `https://api.groq.com/openai/v1` |
+| `GROQ_TEXT_MODEL` | Groq fallback text model | `openai/gpt-oss-20b` |
+| `GROQ_VISION_MODEL` | Groq fallback vision model | `qwen/qwen3.8-27b` |
+| `LLM_PRIMARY_PROVIDER` | Primary LLM provider | `gemini` |
+| `LLM_FALLBACK_PROVIDER` | Secondary fallback provider | `groq` |
+| `LLM_FAILOVER_ENABLED` | Enable automatic primary-to-fallback failover | `true` |
+| `APP_PROFILE` | Storage profile (`local` or `community_cloud`) | `local` |
+| `APP_DATA_DIR` | Root directory for runtime data | `data` |
+| `ENABLE_IMAGE_VISION` | Enable multimodal Vision analysis on images | `true` |
+| `CORS_ALLOWED_ORIGINS` | Allowed frontend origins | `http://localhost:5173,http://127.0.0.1:5173` |
+| `SESSION_COOKIE_NAME` | Session cookie name (when `APP_PROFILE=community_cloud`) | `mkis_session` |
+| `SESSION_COOKIE_SECURE` | Set `true` behind HTTPS in production | `false` |
+| `SESSION_COOKIE_SAMESITE` | Cookie `SameSite` policy | `lax` |
+| `TESSERACT_CMD` | Optional path to `tesseract` executable | *(empty if on PATH)* |
+
+*Note:* Actual model availability and request quotas depend on your Gemini and Groq accounts.
+
+---
+
+## I. Running the Application
+
+Start the backend and frontend in two separate terminals:
+
+**Terminal 1 — FastAPI Backend (from repository root):**
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn backend.api.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+**Terminal 2 — React + Vite Frontend:**
+
+```powershell
+cd frontend
+npm run dev -- --host 127.0.0.1 --port 5173
+```
+
+- **Frontend URL:** http://127.0.0.1:5173
+- **Backend Health Check:** http://127.0.0.1:8000/api/health
+- **Interactive OpenAPI Docs:** http://127.0.0.1:8000/docs
+
+---
+
+## J. Data Storage and Migration
+
+- **Runtime Root (`APP_DATA_DIR`, default `data/`):**
+  - `uploads/` — Stored original uploaded files.
+  - `document_versions/` — Versioned document snapshots.
+  - `visual_analysis/` — JSON sidecars for multimodal image analysis.
+  - `conversations/` — Per-conversation JSON files and `index.json`.
+  - `workspace_manifest.json` — Workspace registry (`schema_version: phase4_v1`).
+  - `library_manifest.json` — Indexed document metadata, `chunk_count`, `indexed_at`, and `index_status`.
+  - `vector_store/` — Persistent ChromaDB collection (`knowledge_base`).
+  - `lexical_index/` — Synchronized BM25S index artifacts.
+  - `knowledge_graph/` and `analytics/` — Optional SQLite stores.
+- **Phase 4 Automatic Migration (`backend/src/services/migration_service.py`):**
+  - On startup/request resolution, legacy `stage14_v1` manifests containing `collections` are idempotently backed up under `APP_DATA_DIR/migrations/backup_stage14_<timestamp>/` and migrated to `phase4_v1` (preserving workspaces, conversation IDs, messages, and merging collection-scoped documents into their parent workspace's shared library).
+  - Always back up `APP_DATA_DIR` before manual migration or destructive operations.
+- **Persistence & Scaling Warning:** An ephemeral filesystem is unsuitable because uploaded files, manifests, ChromaDB, and BM25S data will be lost on restart. The current file-locking, SQLite, and local-index architecture is **single-instance**; multi-instance horizontal scaling has not been validated.
+
+---
+
+## K. API Overview
+
+Interactive OpenAPI documentation is available at `/docs` when the backend is running.
+
+- `GET /api/health` — Storage readiness and safe Gemini/Groq configuration booleans.
+- `GET /api/workspaces`, `POST /api/workspaces`, `PATCH /api/workspaces/{workspace_id}`, `DELETE /api/workspaces/{workspace_id}` — Optional workspace CRUD (non-empty deletion guard).
+- `GET /api/conversations`, `POST /api/conversations`, `GET /api/conversations/{conversation_id}`, `PATCH /api/conversations/{conversation_id}`, `DELETE /api/conversations/{conversation_id}`, `POST /api/conversations/{conversation_id}/move` — Standalone (`scope=standalone`) and workspace (`scope=workspace&workspace_id=...`) conversations, history, and scope movement.
+- `GET /api/documents`, `POST /api/documents/upload`, `DELETE /api/documents/{file_id}`, `POST /api/documents/reset` — Scoped document listing, multi-format upload, deletion, and reset (`workspace_id` or `conversation_id`).
+- `GET /api/sources/preview`, `GET /api/sources/image` — Scope-validated source metadata, text previews, and binary PDF/image rendering.
+- `POST /api/chat/ask` — Grounded RAG question answering with canonical conversation scope, `[C#]` citations, response-style preference, and sanitized diagnostics.
+
+---
+
+## L. Testing
+
+**Backend (from repository root):**
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -v
+.\.venv\Scripts\python.exe -m pip check
 ```
 
-## Streamlit Community Cloud Deployment
+**Frontend (from `frontend/`):**
 
-For free hosted demo deployment on Streamlit Community Cloud using Google's Gemini API (`gemini-3.6-flash`) and `APP_PROFILE=community_cloud`:
+```powershell
+cd frontend
+npm test
+npm run lint
+npm run build
+```
 
-- Entry point: `frontend/app.py`
-- System packages: `packages.txt` (`tesseract-ocr`, `tesseract-ocr-eng`)
-- Python dependencies: `requirements.txt`
-- **Session-Isolated Uploads (Empty Start):** Hosted Community Cloud sessions start with an empty Knowledge Library (no automatic sample corpus ingestion). Visitors can attach multiple documents (`PDF`, `DOCX`, `TXT`, `PNG`, `JPG`, `JPEG`, up to `20 MB`) from the chat composer. Each browser session gets an isolated temporary ChromaDB collection, upload directory, manifest, and BM25S lexical index under `sessions_v2/<session_id>` (updating the namespace resets prior temporary session libraries).
-- **Grounded Generation & Evidence Gate:** Hybrid retrieval results are screened by a lightweight evidence relevance gate (`backend/src/retrieval/evidence_gate.py`). Unrelated passages trigger `insufficient_evidence`; provider failures return `generation_unavailable` with sanitized error diagnostics and preserved source citations rather than dumping raw passages. Both Gemini and local Ollama/Qwen share grounded formatting and `[C#]` citation validation rules.
-- **Local vs. Cloud Profile:** `APP_PROFILE=local` (default) uses persistent `data/` storage, local Ollama/Qwen, reranking, Knowledge Graph, Agentic RAG, and persistent conversations; `APP_PROFILE=community_cloud` uses Gemini API, temporary session-isolated storage, and resource-bounded retrieval.
-- Configure `APP_PROFILE = "community_cloud"` and `GEMINI_API_KEY` in Streamlit Secrets (never commit keys to Git).
-- Full guide: [`deployment/community_cloud.md`](deployment/community_cloud.md)
+---
 
-## Security & Deployment Scope
+## M. Limitations
 
-- **Target Scope:** Designed for **private, single-user deployment** behind an authenticated HTTPS reverse proxy or VPN with `APP_DATA_DIR` mounted on a persistent volume.
-- **Multi-User Limitation:** Multi-user authentication and per-user storage isolation are **not** implemented. Do not expose this application publicly without an external access-control layer.
-- **Cloud Status:** Containerization artifacts are prepared and verified locally; no cloud deployment has been performed yet.
+- **Provider Quotas & Rate Limits:** Live LLM generation depends on external Gemini and Groq account quotas; when both primary and fallback providers fail or are rate-limited, the system returns a sanitized `generation_unavailable` response with retrieved source citations.
+- **Grounded Abstention:** When the active Conversation Library or Workspace Library lacks sufficient supporting evidence, the assistant abstains (`insufficient_evidence`) instead of answering from general pretrained knowledge.
+- **Single-Instance Persistence:** Local JSON manifests, ChromaDB, BM25S, and SQLite assume single-instance persistent storage without multi-tenant RBAC.
+- **Synchronous Chat API:** `/api/chat/ask` returns a synchronous JSON response (no SSE token streaming).

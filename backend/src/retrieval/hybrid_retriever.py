@@ -144,6 +144,9 @@ def _init_fused_entry(item: dict) -> dict:
         "structure_version",
         "workspace_id",
         "collection_id",
+        "scope_type",
+        "scope_id",
+        "conversation_id",
         "version_id",
         "document_type",
     ):
@@ -258,6 +261,8 @@ def retrieve_hybrid_chunks(
     workspace_id: str | None = None,
     collection_id: str | None = None,
     metadata_filters: dict | None = None,
+    scope_type: str | None = None,
+    scope_id: str | None = None,
     graph_store: GraphStore | None = None,
     graph_weight: float | None = None,
     use_llm_graph_planner: bool = True,
@@ -266,6 +271,8 @@ def retrieve_hybrid_chunks(
     """Execute dense, bm25, hybrid, graph, or hybrid_graph retrieval with optional reranking."""
     t_start = time.perf_counter()
     scope_info = {
+        "scope_type": scope_type,
+        "scope_id": scope_id,
         "workspace_id": workspace_id,
         "collection_id": collection_id,
         "metadata_filters": dict(metadata_filters) if isinstance(metadata_filters, dict) else {},
@@ -317,6 +324,8 @@ def retrieve_hybrid_chunks(
             workspace_id=workspace_id,
             collection_id=collection_id,
             metadata_filters=metadata_filters,
+            scope_type=scope_type,
+            scope_id=scope_id,
         )
         results = []
         for rank, item in enumerate(dense_res["results"], start=1):
@@ -364,6 +373,8 @@ def retrieve_hybrid_chunks(
             workspace_id=workspace_id,
             collection_id=collection_id,
             metadata_filters=metadata_filters,
+            scope_type=scope_type,
+            scope_id=scope_id,
         )
         results = []
         for rank, item in enumerate(bm25_res["results"], start=1):
@@ -552,6 +563,8 @@ def retrieve_hybrid_chunks(
             workspace_id=workspace_id,
             collection_id=collection_id,
             metadata_filters=metadata_filters,
+            scope_type=scope_type,
+            scope_id=scope_id,
         )
         bm25_res = retrieve_bm25_chunks(
             sub_query,
@@ -561,6 +574,8 @@ def retrieve_hybrid_chunks(
             workspace_id=workspace_id,
             collection_id=collection_id,
             metadata_filters=metadata_filters,
+            scope_type=scope_type,
+            scope_id=scope_id,
         )
         warnings.extend(dense_res.get("warnings") or [])
         if dense_res["success"]:

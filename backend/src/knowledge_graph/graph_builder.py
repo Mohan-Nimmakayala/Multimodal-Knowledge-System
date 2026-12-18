@@ -90,7 +90,12 @@ def inspect_graph_build(
     """Dry-run inspection reporting pending, changed, completed, and failed chunks."""
     store = vector_store or VectorStore()
     gstore = graph_store or GraphStore()
-    resolved_model = (model_id or Config.GRAPH_MODEL_ID or Config.OLLAMA_MODEL).strip()
+    resolved_model = (
+        model_id
+        or Config.GRAPH_MODEL_ID
+        or Config.GEMINI_MODEL
+        or "gemini-3.6-flash"
+    ).strip()
 
     eligible, historical_excluded = _fetch_eligible_chunks(
         store, workspace_id=workspace_id, collection_id=collection_id

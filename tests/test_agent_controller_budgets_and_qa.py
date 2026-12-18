@@ -68,16 +68,13 @@ def _setup_agent_env(tmp_path):
 def test_agent_early_stop_budget_and_conversation_persistence(tmp_path):
     embedder, vstore, gstore = _setup_agent_env(tmp_path)
 
-    with patch(
-        "src.qa.answer_generator.call_ollama_chat",
-        return_value={
-            "status": "answered",
-            "answer_markdown": "HybridRetriever queries VectorStore [C1].",
-            "citation_ids": ["C1"],
-            "limitations": "",
-        },
-    ):
-        gen = AnswerGenerator(provider="ollama", model="qwen3.5:4b", base_url="http://localhost:11434")
+    mock_resp = type("Resp", (), {
+        "status_code": 200,
+        "raise_for_status": staticmethod(lambda: None),
+        "json": staticmethod(lambda: {"choices": [{"message": {"content": "HybridRetriever queries VectorStore [C1]."}}]}),
+    })()
+    with patch("src.qa.answer_generator.requests.post", return_value=mock_resp):
+        gen = AnswerGenerator(provider="openai_compatible", api_key="test-key", model="gemini-3.6-flash")
         res = answer_question(
             "What does HybridRetriever query?",
             embedding_service=embedder,

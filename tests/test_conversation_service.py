@@ -17,12 +17,11 @@ def test_conversation_crud_dedup_clear_and_corrupt_recovery(tmp_path):
     c_dir = tmp_path / "conversations"
     conv = create_conversation(
         workspace_id="ws_1",
-        collection_id="col_1",
         answer_style="concise",
         conversations_dir=c_dir,
     )
     cid = conv["conversation_id"]
-    assert conv["scope_type"] == "collection"
+    assert conv["scope_type"] == "workspace"
     assert conv["answer_style"] == "concise"
 
     m1 = add_message(
@@ -63,7 +62,7 @@ def test_conversation_crud_dedup_clear_and_corrupt_recovery(tmp_path):
     assert get_conversation(cid, c_dir)["answer_style"] == "structured"
 
     # Corrupt conversation file raises RuntimeError without breaking other conversations
-    c2 = create_conversation(workspace_id="ws_1", collection_id=None, conversations_dir=c_dir)
+    c2 = create_conversation(workspace_id="ws_1", conversations_dir=c_dir)
     (c_dir / f"{c2['conversation_id']}.json").write_text("{corrupt", encoding="utf-8")
     with pytest.raises(RuntimeError):
         get_conversation(c2["conversation_id"], c_dir)

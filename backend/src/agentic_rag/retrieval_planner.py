@@ -2,12 +2,10 @@ import json
 import time
 from typing import Any
 
-import requests
-
 from config import Config
 from src.knowledge_graph.graph_query_planner import plan_graph_query
 from src.knowledge_graph.graph_store import GraphStore
-from src.qa.ollama_client import is_local_ollama_url
+from src.qa.provider_router import execute_json_with_failover, is_any_provider_configured
 from src.retrieval.query_refiner import (
     _heuristic_comparison_queries,
     classify_query,
@@ -95,45 +93,25 @@ def _split_multi_part_deterministically(query: str, max_variants: int) -> list[s
     return []
 
 
-def _call_ollama_agent_plan(
+def _call_routed_agent_plan(
     query: str,
     graph_available: bool,
-    model: str,
-    base_url: str,
     timeout: int,
-    allow_remote: bool,
 ) -> dict[str, Any]:
-    clean_url = (base_url or "").strip().rstrip("/")
-    if not clean_url or not model:
-        raise RuntimeError("Ollama planner model is not configured.")
-    if not allow_remote and not is_local_ollama_url(clean_url):
-        raise RuntimeError("Remote Ollama endpoint blocked.")
-
     system_prompt = (
         "You are a bounded retrieval planner. Choose the smallest effective retrieval strategy "
         "(dense, bm25, hybrid, graph, or hybrid_graph). "
         "Keep retrieval_queries <= 3, preserve exact technical identifiers verbatim, "
         "and only select graph or hybrid_graph when graph_available is true and the question asks about "
-        "entity relationships or connections."
+        "entity relationships or connections. Return strict JSON."
     )
-    payload = {
-        "model": model,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {
-                "role": "user",
-                "content": f"Question: {query}\ngraph_available: {str(graph_available).lower()}",
-            },
-        ],
-        "stream": False,
-        "think": False,
-        "format": _AGENT_PLAN_SCHEMA,
-        "options": {"temperature": 0.0},
-    }
-    resp = requests.post(f"{clean_url}/api/chat", json=payload, timeout=timeout)
-    resp.raise_for_status()
-    raw = ((resp.json().get("message") or {}).get("content") or "").strip()
-    return json.loads(raw)
+    routed = execute_json_with_failover(
+        system_prompt=system_prompt,
+        user_prompt=f"Question: {query}\ngraph_available: {str(graph_available).lower()}",
+        timeout=timeout,
+        temperature=0.0,
+    )
+    return routed["data"]
 
 
 def create_retrieval_plan(
@@ -257,7 +235,7 @@ def create_retrieval_plan(
             llm_caller is not None
             or (
                 Config.AGENTIC_RAG_ENABLED
-                and Config.LLM_PROVIDER.lower() == "ollama"
+                and is_any_provider_configured()
                 and query_type in ("multi_part", "comparison")
                 and not subquestions
             )
@@ -268,13 +246,10 @@ def create_retrieval_plan(
             raw_plan = (
                 llm_caller(eff_q)
                 if llm_caller is not None
-                else _call_ollama_agent_plan(
+                else _call_routed_agent_plan(
                     eff_q,
                     graph_available=bool(coverage["available"]),
-                    model=Config.OLLAMA_MODEL,
-                    base_url=Config.OLLAMA_BASE_URL,
                     timeout=min(Config.AGENT_PLANNER_TIMEOUT_SECONDS, 20),
-                    allow_remote=Config.OLLAMA_ALLOW_REMOTE,
                 )
             )
             if not isinstance(raw_plan, dict):

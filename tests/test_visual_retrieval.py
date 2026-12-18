@@ -6,7 +6,7 @@ import pytest
 from config import Config
 from src.indexing.embedding_service import EmbeddingService
 from src.indexing.vector_store import VectorStore
-from src.qa.answer_generator import AnswerGenerator, QWEN_SYSTEM_PROMPT
+from src.qa.answer_generator import AnswerGenerator, SYSTEM_PROMPT
 from src.services.knowledge_service import index_file
 from src.services.question_service import answer_question
 
@@ -58,7 +58,7 @@ def test_visual_retrieval_and_provenance_distinction(
 
     png_bytes = (SAMPLE_DIR / "sample_notice.png").read_bytes()
     with patch(
-        "src.ingestion.ingestion_pipeline.analyze_image_visuals",
+        "src.ingestion.ingestion_pipeline.analyze_image_visuals_routed",
         return_value=graph_rag_vision,
     ):
         index_file(
@@ -68,7 +68,7 @@ def test_visual_retrieval_and_provenance_distinction(
             vector_store=store,
         )
 
-    assert "verbatim quotation" in QWEN_SYSTEM_PROMPT.lower()
+    assert "verbatim quotation" in SYSTEM_PROMPT.lower()
 
     qa = answer_question(
         "Explain how Graph RAG works in simple way.",

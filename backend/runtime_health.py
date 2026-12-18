@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import Any
 
 from config import Config
-from src.qa.ollama_client import check_ollama_health
+from src.qa.provider_router import get_provider_status
 
 
 def get_logger(name: str = "mkis") -> logging.Logger:
@@ -50,17 +50,16 @@ def run_startup_checks(check_inference: bool = False) -> dict[str, Any]:
             storage_ok = False
             errors.append(f"Storage path '{d}' is not writable: {err}")
 
-    inference_status: dict[str, Any] = {"provider": runtime["llm_provider"], "checked": False}
-    if check_inference and runtime["llm_provider"] == "ollama":
-        h = check_ollama_health(
-            base_url=Config.OLLAMA_BASE_URL,
-            model_name=Config.OLLAMA_MODEL,
-            allow_remote=Config.OLLAMA_ALLOW_REMOTE,
-            timeout=3,
+    provider_status = get_provider_status()
+    inference_status: dict[str, Any] = {
+        "provider": runtime["llm_provider"],
+        "checked": bool(check_inference),
+        **provider_status,
+    }
+    if not provider_status.get("usable_provider_available"):
+        warnings.append(
+            "Neither GEMINI_API_KEY nor GROQ_API_KEY is configured; retrieval-only fallback active."
         )
-        inference_status = {"provider": "ollama", "checked": True, "status": h.get("status"), "reachable": h.get("server_reachable")}
-        if not h.get("server_reachable"):
-            warnings.append(h.get("message") or "Ollama server is not reachable; retrieval-only fallback active.")
 
     if errors:
         logger.error("Startup validation errors: %s", "; ".join(errors))

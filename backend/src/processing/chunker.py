@@ -419,6 +419,9 @@ def chunk_content_units(
     max_seq_length: int | None = None,
     workspace_id: str | None = None,
     collection_id: str | None = None,
+    scope_type: str | None = None,
+    scope_id: str | None = None,
+    conversation_id: str | None = None,
     version_id: str | None = None,
     is_current_version: bool = True,
 ) -> list[dict]:
@@ -513,6 +516,12 @@ def chunk_content_units(
                 metadata["row_end"] = int(item["row_end"])
             if item.get("citation_location"):
                 metadata["citation_location"] = str(item["citation_location"])
+            if scope_type:
+                metadata["scope_type"] = str(scope_type)
+            if scope_id:
+                metadata["scope_id"] = str(scope_id)
+            if conversation_id:
+                metadata["conversation_id"] = str(conversation_id)
             if workspace_id:
                 metadata["workspace_id"] = str(workspace_id)
             if collection_id:

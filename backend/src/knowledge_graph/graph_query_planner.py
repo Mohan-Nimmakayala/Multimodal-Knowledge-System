@@ -3,15 +3,13 @@ import re
 import time
 from typing import Any
 
-import requests
-
 from config import Config
 from src.knowledge_graph.entity_resolver import (
     normalize_entity_name,
     normalize_predicate,
 )
 from src.knowledge_graph.graph_store import GraphStore
-from src.qa.ollama_client import is_local_ollama_url
+from src.qa.provider_router import execute_json_with_failover, is_any_provider_configured
 
 _GRAPH_QUERY_PLAN_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -238,19 +236,10 @@ def match_scoped_entities(
     return [item for _, item in scored[: max(1, int(max_seeds))]]
 
 
-def _call_ollama_query_planner(
+def _call_routed_query_planner(
     question: str,
-    model: str,
-    base_url: str,
     timeout: int,
-    allow_remote: bool,
-) -> dict[str, Any]:
-    clean_url = (base_url or "").strip().rstrip("/")
-    if not clean_url or not model:
-        raise RuntimeError("Ollama query planner model is not configured.")
-    if not allow_remote and not is_local_ollama_url(clean_url):
-        raise RuntimeError("Remote Ollama endpoint blocked for graph query planner.")
-
+) -> tuple[dict[str, Any], str]:
     system_prompt = (
         "You are a knowledge graph query planner. Analyze the user's question and output "
         "a compact JSON plan with query_type, candidate entity names (preserving exact "
@@ -258,21 +247,13 @@ def _call_ollama_query_planner(
         "relationship predicates (UPPER_SNAKE_CASE), traversal_direction, max_hops (1 or 2), "
         "and requires_graph (true/false). Never invent database IDs."
     )
-    payload = {
-        "model": model,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": f"Question: {question}"},
-        ],
-        "stream": False,
-        "think": False,
-        "format": _GRAPH_QUERY_PLAN_SCHEMA,
-        "options": {"temperature": 0.0},
-    }
-    resp = requests.post(f"{clean_url}/api/chat", json=payload, timeout=timeout)
-    resp.raise_for_status()
-    raw = ((resp.json().get("message") or {}).get("content") or "").strip()
-    return json.loads(raw)
+    routed = execute_json_with_failover(
+        system_prompt=system_prompt,
+        user_prompt=f"Question: {question}",
+        timeout=timeout,
+        temperature=0.0,
+    )
+    return routed["data"], routed["provider"]
 
 
 def plan_graph_query(
@@ -327,7 +308,7 @@ def plan_graph_query(
     planner_error = None
     proposed_names: list[str] = []
 
-    # Invoke optional local Qwen planner only for complex/ambiguous queries when enabled
+    # Invoke optional Gemini planner only for complex/ambiguous queries when enabled
     should_try_llm = (
         use_llm
         and graph_helpful
@@ -336,7 +317,7 @@ def plan_graph_query(
             llm_caller is not None
             or (
                 Config.GRAPH_RETRIEVAL_ENABLED
-                and Config.LLM_PROVIDER.lower() == "ollama"
+                and is_any_provider_configured()
                 and (not matched or q_type in ("multi_hop", "comparison"))
             )
         )
@@ -344,18 +325,16 @@ def plan_graph_query(
 
     if should_try_llm:
         try:
+            used_provider = "gemini"
             if llm_caller is not None:
                 plan_raw = llm_caller(effective_query)
             else:
-                plan_raw = _call_ollama_query_planner(
+                plan_raw, used_provider = _call_routed_query_planner(
                     effective_query,
-                    model=Config.GRAPH_MODEL_ID or Config.OLLAMA_MODEL,
-                    base_url=Config.OLLAMA_BASE_URL,
                     timeout=min(15, Config.QUERY_REFINEMENT_TIMEOUT_SECONDS),
-                    allow_remote=Config.OLLAMA_ALLOW_REMOTE,
                 )
             if isinstance(plan_raw, dict):
-                planner_method = "deterministic+qwen"
+                planner_method = f"deterministic+{used_provider}"
                 raw_type = str(plan_raw.get("query_type") or q_type).strip().lower()
                 if raw_type in (
                     "entity",

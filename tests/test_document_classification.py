@@ -4,7 +4,7 @@ from src.indexing.embedding_service import EmbeddingService
 from src.indexing.vector_store import VectorStore
 from src.services.document_classification_service import (
     classify_and_store_suggestion,
-    classify_document_with_ollama,
+    classify_document_with_gemini,
     save_classification_review,
 )
 from src.services.library_service import upload_and_index_file
@@ -33,7 +33,7 @@ def test_classification_validation_fallback_and_human_review(tmp_path):
     fid = up["file_id"]
 
     # 1. Valid JSON filters generic filler tags and deduplicates
-    res_ok = classify_document_with_ollama(
+    res_ok = classify_document_with_gemini(
         "guide.txt",
         [{"text": "Spring Boot REST API architecture and Java dependency injection."}],
         llm_caller=lambda ex: {
@@ -47,8 +47,8 @@ def test_classification_validation_fallback_and_human_review(tmp_path):
     assert res_ok["topics"] == ["Java", "Spring Boot"]
     assert res_ok["tags"] == ["java", "spring-boot"]
 
-    # 2. Malformed JSON & Ollama failure fall back gracefully
-    res_bad = classify_document_with_ollama(
+    # 2. Malformed JSON & provider failure fall back gracefully
+    res_bad = classify_document_with_gemini(
         "guide.txt",
         [{"text": "Spring Boot REST API architecture."}],
         llm_caller=lambda ex: "{bad json",
@@ -95,4 +95,5 @@ def test_classification_validation_fallback_and_human_review(tmp_path):
     manifest = json.loads(m_path.read_text(encoding="utf-8"))
     assert manifest["documents"][fid]["classification"]["document_type"] == "Reference material"
     assert manifest["documents"][fid]["workspace_id"] == up["workspace_id"]
-    assert manifest["documents"][fid]["collection_id"] == up["collection_id"]
+    assert manifest["documents"][fid]["scope_type"] == up["scope_type"]
+    assert manifest["documents"][fid]["scope_id"] == up["scope_id"]

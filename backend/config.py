@@ -1,9 +1,24 @@
 import os
 from pathlib import Path
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-load_dotenv(BASE_DIR / ".env")
+
+
+def _load_project_env(env_path: Path) -> None:
+    """Load project-root .env without letting empty OS env vars mask valid .env entries."""
+    if not env_path.is_file():
+        return
+    load_dotenv(env_path, override=False)
+    for key, val in dotenv_values(env_path).items():
+        if val is None:
+            continue
+        clean_val = str(val)
+        if clean_val.strip() and not (os.environ.get(key) or "").strip():
+            os.environ[key] = clean_val
+
+
+_load_project_env(BASE_DIR / ".env")
 
 
 class Config:
@@ -119,27 +134,54 @@ class Config:
     EMBEDDING_BATCH_SIZE = int(os.getenv("EMBEDDING_BATCH_SIZE", "32"))
     EMBEDDING_DEVICE = os.getenv("EMBEDDING_DEVICE", "auto").strip() or "auto"
 
-    # Optional LLM provider configuration (Ollama local default; OpenAI-compatible also supported)
-    LLM_PROVIDER = os.getenv("LLM_PROVIDER", "ollama").strip()
-    LLM_API_KEY = os.getenv("LLM_API_KEY", "").strip()
+    # Primary & Fallback LLM Provider Configuration (Gemini primary, Groq failover)
+    LLM_PROVIDER = os.getenv("LLM_PROVIDER", "auto").strip()
+    GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+    GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.6-flash").strip() or "gemini-3.6-flash"
+    GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
+    GROQ_BASE_URL = (
+        os.getenv("GROQ_BASE_URL", "https://api.groq.com/openai/v1").strip()
+        or "https://api.groq.com/openai/v1"
+    )
+    GROQ_TEXT_MODEL = (
+        os.getenv("GROQ_TEXT_MODEL", "openai/gpt-oss-20b").strip()
+        or "openai/gpt-oss-20b"
+    )
+    GROQ_VISION_MODEL = (
+        os.getenv("GROQ_VISION_MODEL", "qwen/qwen3.8-27b").strip()
+        or "qwen/qwen3.8-27b"
+    )
+    LLM_PRIMARY_PROVIDER = (
+        os.getenv("LLM_PRIMARY_PROVIDER", "gemini").strip().lower() or "gemini"
+    )
+    LLM_FALLBACK_PROVIDER = (
+        os.getenv("LLM_FALLBACK_PROVIDER", "groq").strip().lower() or "groq"
+    )
+    LLM_FAILOVER_ENABLED = (
+        os.getenv("LLM_FAILOVER_ENABLED", "true").strip().lower() == "true"
+    )
+    LLM_API_KEY = os.getenv("LLM_API_KEY", "").strip() or GEMINI_API_KEY
     LLM_MODEL = os.getenv("LLM_MODEL", "").strip()
     LLM_BASE_URL = os.getenv("LLM_BASE_URL", "").strip()
     LLM_TIMEOUT_SECONDS = int(os.getenv("LLM_TIMEOUT_SECONDS", "30"))
 
-    # Local Ollama configuration
-    OLLAMA_BASE_URL = (
-        os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").strip()
-        or "http://localhost:11434"
+    # FastAPI CORS & Session Cookie Configuration
+    CORS_ALLOWED_ORIGINS = [
+        o.strip()
+        for o in os.getenv(
+            "CORS_ALLOWED_ORIGINS",
+            "http://localhost:5173,http://127.0.0.1:5173",
+        ).split(",")
+        if o.strip() and o.strip() != "*"
+    ]
+    SESSION_COOKIE_NAME = os.getenv("SESSION_COOKIE_NAME", "mkis_session").strip() or "mkis_session"
+    SESSION_COOKIE_SECURE = (
+        os.getenv("SESSION_COOKIE_SECURE", "false").strip().lower() == "true"
     )
-    OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3.5:4b").strip()
-    OLLAMA_TIMEOUT_SECONDS = int(os.getenv("OLLAMA_TIMEOUT_SECONDS", "180"))
-    OLLAMA_VISION_TIMEOUT_SECONDS = int(
-        os.getenv("OLLAMA_VISION_TIMEOUT_SECONDS", "240")
+    SESSION_COOKIE_SAMESITE = (
+        os.getenv("SESSION_COOKIE_SAMESITE", "lax").strip().lower() or "lax"
     )
-    OLLAMA_TEMPERATURE = float(os.getenv("OLLAMA_TEMPERATURE", "0.1"))
-    OLLAMA_ALLOW_REMOTE = (
-        os.getenv("OLLAMA_ALLOW_REMOTE", "false").strip().lower() == "true"
-    )
+
     ENABLE_IMAGE_VISION = (
         os.getenv("ENABLE_IMAGE_VISION", "true").strip().lower() == "true"
     )
@@ -165,7 +207,7 @@ class Config:
     GRAPH_EXTRACTION_ENABLED = (
         os.getenv("GRAPH_EXTRACTION_ENABLED", "true").strip().lower() == "true"
     )
-    GRAPH_MODEL_ID = os.getenv("GRAPH_MODEL_ID", OLLAMA_MODEL).strip() or OLLAMA_MODEL
+    GRAPH_MODEL_ID = os.getenv("GRAPH_MODEL_ID", GEMINI_MODEL).strip() or GEMINI_MODEL
     GRAPH_EXTRACTION_TIMEOUT_SECONDS = int(
         os.getenv("GRAPH_EXTRACTION_TIMEOUT_SECONDS", "90")
     )
@@ -272,12 +314,20 @@ class Config:
     OCR_LANGUAGES = os.getenv("OCR_LANGUAGES", OCR_LANGUAGE).strip() or OCR_LANGUAGE
 
     @classmethod
+    def is_gemini_configured(cls) -> bool:
+        """Return True when Gemini credentials and model are configured."""
+        return bool((cls.GEMINI_API_KEY or "").strip() and (cls.GEMINI_MODEL or "").strip())
+
+    @classmethod
+    def is_groq_configured(cls, vision: bool = False) -> bool:
+        """Return True when Groq credentials and target model are configured."""
+        model = cls.GROQ_VISION_MODEL if vision else cls.GROQ_TEXT_MODEL
+        return bool((cls.GROQ_API_KEY or "").strip() and (model or "").strip())
+
+    @classmethod
     def is_llm_configured(cls) -> bool:
-        """Return True when a supported LLM provider has its required configuration."""
-        provider = cls.LLM_PROVIDER.lower()
-        if provider == "ollama":
-            return bool(cls.OLLAMA_MODEL)
-        return bool(provider and cls.LLM_API_KEY)
+        """Return True when Gemini, Groq, or an OpenAI-compatible provider is configured."""
+        return bool(cls.is_gemini_configured() or cls.is_groq_configured() or (cls.LLM_API_KEY or "").strip())
 
     @classmethod
     def validate_runtime(cls) -> dict:
@@ -286,19 +336,13 @@ class Config:
         if cls.MAX_FILE_SIZE_MB < 1:
             errors.append("MAX_FILE_SIZE_MB must be at least 1.")
         provider = cls.LLM_PROVIDER.strip().lower()
-        if provider in ("openai", "openai_compatible") and not cls.LLM_API_KEY:
-            warnings.append("LLM_API_KEY is not set; retrieval-only fallback will be used.")
-        elif provider == "ollama":
-            from urllib.parse import urlparse
-
-            host = (urlparse(cls.OLLAMA_BASE_URL).hostname or "").lower()
-            if host not in ("localhost", "127.0.0.1", "::1") and not cls.OLLAMA_ALLOW_REMOTE:
-                warnings.append("Remote OLLAMA_BASE_URL is blocked unless OLLAMA_ALLOW_REMOTE=true.")
+        if not (cls.GEMINI_API_KEY or cls.GROQ_API_KEY or cls.LLM_API_KEY):
+            warnings.append("No LLM API key is set; retrieval-only fallback will be used.")
         return {
             "ok": len(errors) == 0,
             "errors": errors,
             "warnings": warnings,
             "app_env": cls.APP_ENV,
             "data_dir": str(cls.DATA_DIR),
-            "llm_provider": provider or "none",
+            "llm_provider": provider or "auto",
         }

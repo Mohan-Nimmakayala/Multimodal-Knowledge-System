@@ -2,10 +2,8 @@ import json
 import time
 from typing import Any
 
-import requests
-
 from config import Config
-from src.qa.ollama_client import is_local_ollama_url
+from src.qa.provider_router import execute_json_with_failover, is_any_provider_configured
 from src.retrieval.reranker import extract_technical_identifiers
 
 _ASSESSMENT_SCHEMA: dict[str, Any] = {
@@ -28,21 +26,12 @@ _ASSESSMENT_SCHEMA: dict[str, Any] = {
 }
 
 
-def _call_ollama_assess(
+def _call_routed_assess(
     question: str,
     subquestions: list[str],
     candidates: list[dict[str, Any]],
-    model: str,
-    base_url: str,
     timeout: int,
-    allow_remote: bool,
-) -> dict[str, Any]:
-    clean_url = (base_url or "").strip().rstrip("/")
-    if not clean_url or not model:
-        raise RuntimeError("Ollama assessor model is not configured.")
-    if not allow_remote and not is_local_ollama_url(clean_url):
-        raise RuntimeError("Remote Ollama endpoint blocked.")
-
+) -> tuple[dict[str, Any], str]:
     passages = "\n".join(
         f"[{c['chunk_id']}] ({c.get('file_name', 'unknown')}): {str(c.get('content', ''))[:320]}"
         for c in candidates[:6]
@@ -52,27 +41,16 @@ def _call_ollama_assess(
         f"Subquestions: {subquestions or [question]}\n"
         f"Candidate Passages:\n{passages}"
     )
-    payload = {
-        "model": model,
-        "messages": [
-            {
-                "role": "system",
-                "content": (
-                    "Evaluate whether the candidate passages cover the question's requirements. "
-                    "Do not invent facts. Output strict JSON."
-                ),
-            },
-            {"role": "user", "content": user_msg},
-        ],
-        "stream": False,
-        "think": False,
-        "format": _ASSESSMENT_SCHEMA,
-        "options": {"temperature": 0.0},
-    }
-    resp = requests.post(f"{clean_url}/api/chat", json=payload, timeout=timeout)
-    resp.raise_for_status()
-    raw = ((resp.json().get("message") or {}).get("content") or "").strip()
-    return json.loads(raw)
+    routed = execute_json_with_failover(
+        system_prompt=(
+            "Evaluate whether the candidate passages cover the question's requirements. "
+            "Do not invent facts. Output strict JSON."
+        ),
+        user_prompt=user_msg,
+        timeout=timeout,
+        temperature=0.0,
+    )
+    return routed["data"], routed["provider"]
 
 
 def assess_evidence_sufficiency(
@@ -189,25 +167,26 @@ def assess_evidence_sufficiency(
             "reason": "Complementary scoped graph retrieval for connected entities.",
         }
 
-    # 5. Optional local Qwen assessment for complex queries
+    # 5. Optional routed LLM assessment for complex queries
     assessor_method = "deterministic"
-    if use_llm and assessment == "sufficient" and (len(subquestions) >= 2 or llm_caller is not None):
+    if (
+        use_llm
+        and assessment == "sufficient"
+        and ((len(subquestions) >= 2 and is_any_provider_configured()) or llm_caller is not None)
+    ):
         try:
-            raw_a = (
-                llm_caller(eff_q, candidates)
-                if llm_caller is not None
-                else _call_ollama_assess(
+            used_provider = "gemini"
+            if llm_caller is not None:
+                raw_a = llm_caller(eff_q, candidates)
+            else:
+                raw_a, used_provider = _call_routed_assess(
                     eff_q,
                     subquestions,
                     candidates,
-                    model=Config.OLLAMA_MODEL,
-                    base_url=Config.OLLAMA_BASE_URL,
                     timeout=min(Config.AGENT_EVIDENCE_ASSESSMENT_TIMEOUT_SECONDS, 15),
-                    allow_remote=Config.OLLAMA_ALLOW_REMOTE,
                 )
-            )
             if isinstance(raw_a, dict) and raw_a.get("assessment") in ("sufficient", "partially_sufficient", "insufficient"):
-                assessor_method = "deterministic+qwen"
+                assessor_method = f"deterministic+{used_provider}"
                 if raw_a["assessment"] != "sufficient" and round_number < Config.AGENT_MAX_RETRIEVAL_ROUNDS and Config.AGENT_ENABLE_SECOND_RETRIEVAL:
                     missing_req = [str(m).strip() for m in (raw_a.get("missing_requirements") or []) if str(m).strip()]
                     if missing_req and "hybrid_retrieve" not in tools_used:

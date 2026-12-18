@@ -2,7 +2,6 @@ from src.indexing.embedding_service import EmbeddingService
 from src.indexing.vector_store import VectorStore
 from src.knowledge_graph.graph_builder import build_graph_batch, inspect_graph_build
 from src.knowledge_graph.graph_store import GraphStore
-from src.services.collection_service import create_collection
 from src.services.library_service import upload_and_index_file
 from src.services.workspace_service import create_workspace
 
@@ -21,8 +20,6 @@ def test_graph_store_dedup_scope_isolation_incremental_and_retry(tmp_path):
 
     ws_a = create_workspace("WS A", manifest_path=w_path)["workspace"]["workspace_id"]
     ws_b = create_workspace("WS B", manifest_path=w_path)["workspace"]["workspace_id"]
-    col_a = create_collection(ws_a, "Col A", manifest_path=w_path)["collection"]["collection_id"]
-    col_b = create_collection(ws_b, "Col B", manifest_path=w_path)["collection"]["collection_id"]
 
     u_a = upload_and_index_file(
         "doc_a.txt",
@@ -34,7 +31,6 @@ def test_graph_store_dedup_scope_isolation_incremental_and_retry(tmp_path):
         visual_analysis_dir=va_dir,
         lexical_index_dir=lex_dir,
         workspace_id=ws_a,
-        collection_id=col_a,
         workspace_manifest_path=w_path,
     )
     u_b = upload_and_index_file(
@@ -47,7 +43,6 @@ def test_graph_store_dedup_scope_isolation_incremental_and_retry(tmp_path):
         visual_analysis_dir=va_dir,
         lexical_index_dir=lex_dir,
         workspace_id=ws_b,
-        collection_id=col_b,
         workspace_manifest_path=w_path,
     )
 

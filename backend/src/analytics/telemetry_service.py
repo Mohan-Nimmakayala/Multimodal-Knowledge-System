@@ -58,7 +58,7 @@ def record_qa_telemetry(
             "query_hash": _hash_query(question),
             "retrieval_mode": qa_result.get("retrieval_mode"),
             "language": language or qa_result.get("query_language") or "unknown",
-            "model_id": qa_result.get("model") or Config.OLLAMA_MODEL,
+            "model_id": qa_result.get("model") or Config.GEMINI_MODEL or "gemini-3.6-flash",
             "duration_ms": total_ms,
             "retrieval_ms": ret_ms,
             "rerank_ms": lat.get("rerank_ms"),

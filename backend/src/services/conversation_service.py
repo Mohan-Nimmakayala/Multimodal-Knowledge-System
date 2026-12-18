@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Any
 
 from config import Config
-from src.services.workspace_service import DEFAULT_COLLECTION_ID, DEFAULT_WORKSPACE_ID
 
 ALLOWED_ANSWER_STYLES = ("balanced", "concise", "detailed", "structured")
 _DIR_LOCKS_GUARD = threading.Lock()
@@ -139,18 +138,19 @@ def _snapshot_citations(citations: list[dict] | None) -> list[dict]:
 
 
 def create_conversation(
-    workspace_id: str = DEFAULT_WORKSPACE_ID,
-    collection_id: str | None = DEFAULT_COLLECTION_ID,
+    workspace_id: str | None = None,
     metadata_filters: dict | None = None,
     answer_style: str = "balanced",
     title: str = "New Conversation",
     conversations_dir: Path = Config.CONVERSATIONS_DIR,
 ) -> dict:
-    """Create and persist a new conversation bound to its retrieval scope."""
+    """Create and persist a new conversation bound to its canonical scope."""
     conv_id = f"conv_{uuid.uuid4().hex[:12]}"
     now = _now_iso()
     norm_style = answer_style.lower() if answer_style and answer_style.lower() in ALLOWED_ANSWER_STYLES else "balanced"
-    scope_type = "collection" if collection_id else "workspace"
+    ws_id = workspace_id.strip() if isinstance(workspace_id, str) and workspace_id.strip() else None
+    scope_type = "workspace" if ws_id else "conversation"
+    scope_id = ws_id if ws_id else conv_id
     clean_title = " ".join((title or "").split()).strip() or "New Conversation"
 
     conv = {
@@ -158,9 +158,9 @@ def create_conversation(
         "title": clean_title,
         "created_at": now,
         "updated_at": now,
-        "workspace_id": workspace_id,
+        "workspace_id": ws_id,
         "scope_type": scope_type,
-        "collection_id": collection_id,
+        "scope_id": scope_id,
         "metadata_filters": dict(metadata_filters) if isinstance(metadata_filters, dict) else {},
         "answer_style": norm_style,
         "messages": [],
@@ -173,9 +173,9 @@ def create_conversation(
             "title": clean_title,
             "created_at": now,
             "updated_at": now,
-            "workspace_id": workspace_id,
+            "workspace_id": ws_id,
             "scope_type": scope_type,
-            "collection_id": collection_id,
+            "scope_id": scope_id,
             "answer_style": norm_style,
             "message_count": 0,
         }
@@ -185,15 +185,23 @@ def create_conversation(
 
 def list_conversations(
     workspace_id: str | None = None,
+    scope: str = "all",
     conversations_dir: Path = Config.CONVERSATIONS_DIR,
 ) -> list[dict]:
     """List lightweight conversation metadata ordered by most recently updated."""
     idx = _load_index(conversations_dir)
-    items = [
-        c
-        for c in idx["conversations"].values()
-        if workspace_id is None or c.get("workspace_id") == workspace_id
-    ]
+    items = []
+    for c in idx["conversations"].values():
+        c_ws = c.get("workspace_id") or None
+        if scope == "standalone":
+            if c_ws is None:
+                items.append(c)
+        elif scope == "workspace":
+            if workspace_id and c_ws == workspace_id:
+                items.append(c)
+        else:
+            if workspace_id is None or c_ws == workspace_id:
+                items.append(c)
     items.sort(key=lambda c: c.get("updated_at") or "", reverse=True)
     return items
 
@@ -217,6 +225,46 @@ def get_conversation(
     return data
 
 
+def set_conversation_workspace(
+    conversation_id: str,
+    target_workspace_id: str | None,
+    conversations_dir: Path = Config.CONVERSATIONS_DIR,
+) -> dict:
+    """Move a conversation to a target workspace or detach it into standalone scope."""
+    ws_id = (
+        target_workspace_id.strip()
+        if isinstance(target_workspace_id, str) and target_workspace_id.strip()
+        else None
+    )
+    with _conversation_dir_lock(conversations_dir):
+        try:
+            conv = get_conversation(conversation_id, conversations_dir)
+        except RuntimeError as exc:
+            return {"success": False, "error": str(exc)}
+        if not conv:
+            return {"success": False, "error": f"Conversation '{conversation_id}' not found."}
+
+        now = _now_iso()
+        scope_type = "workspace" if ws_id else "conversation"
+        scope_id = ws_id if ws_id else conversation_id
+        conv["workspace_id"] = ws_id
+        conv["scope_type"] = scope_type
+        conv["scope_id"] = scope_id
+        conv.pop("collection_id", None)
+        conv["updated_at"] = now
+        _write_json_atomic(_safe_conv_path(conversations_dir, conversation_id), conv)
+
+        idx = _load_index(conversations_dir)
+        if conversation_id in idx["conversations"]:
+            idx["conversations"][conversation_id]["workspace_id"] = ws_id
+            idx["conversations"][conversation_id]["scope_type"] = scope_type
+            idx["conversations"][conversation_id]["scope_id"] = scope_id
+            idx["conversations"][conversation_id].pop("collection_id", None)
+            idx["conversations"][conversation_id]["updated_at"] = now
+            _save_index(conversations_dir, idx)
+        return {"success": True, "conversation": conv, "error": None}
+
+
 def rename_conversation(
     conversation_id: str,
     new_title: str,
@@ -226,24 +274,25 @@ def rename_conversation(
     clean_title = " ".join((new_title or "").split()).strip()
     if not clean_title:
         return {"success": False, "error": "Conversation title cannot be empty."}
-    try:
-        conv = get_conversation(conversation_id, conversations_dir)
-    except RuntimeError as exc:
-        return {"success": False, "error": str(exc)}
-    if not conv:
-        return {"success": False, "error": f"Conversation '{conversation_id}' not found."}
+    with _conversation_dir_lock(conversations_dir):
+        try:
+            conv = get_conversation(conversation_id, conversations_dir)
+        except RuntimeError as exc:
+            return {"success": False, "error": str(exc)}
+        if not conv:
+            return {"success": False, "error": f"Conversation '{conversation_id}' not found."}
 
-    now = _now_iso()
-    conv["title"] = clean_title
-    conv["updated_at"] = now
-    _write_json_atomic(_safe_conv_path(conversations_dir, conversation_id), conv)
+        now = _now_iso()
+        conv["title"] = clean_title
+        conv["updated_at"] = now
+        _write_json_atomic(_safe_conv_path(conversations_dir, conversation_id), conv)
 
-    idx = _load_index(conversations_dir)
-    if conversation_id in idx["conversations"]:
-        idx["conversations"][conversation_id]["title"] = clean_title
-        idx["conversations"][conversation_id]["updated_at"] = now
-        _save_index(conversations_dir, idx)
-    return {"success": True, "conversation": conv, "error": None}
+        idx = _load_index(conversations_dir)
+        if conversation_id in idx["conversations"]:
+            idx["conversations"][conversation_id]["title"] = clean_title
+            idx["conversations"][conversation_id]["updated_at"] = now
+            _save_index(conversations_dir, idx)
+        return {"success": True, "conversation": conv, "error": None}
 
 
 def update_conversation_settings(
@@ -415,20 +464,21 @@ def delete_conversation(
     """Delete only the conversation record without touching documents, vectors, or workspaces."""
     if not conversation_id:
         return {"success": False, "error": "Missing conversation_id."}
-    path = _safe_conv_path(conversations_dir, conversation_id)
-    existed = path.is_file()
-    if existed:
-        path.unlink()
+    with _conversation_dir_lock(conversations_dir):
+        path = _safe_conv_path(conversations_dir, conversation_id)
+        existed = path.is_file()
+        if existed:
+            path.unlink()
 
-    idx = _load_index(conversations_dir)
-    if conversation_id in idx["conversations"]:
-        del idx["conversations"][conversation_id]
-        _save_index(conversations_dir, idx)
-        existed = True
+        idx = _load_index(conversations_dir)
+        if conversation_id in idx["conversations"]:
+            del idx["conversations"][conversation_id]
+            _save_index(conversations_dir, idx)
+            existed = True
 
-    if not existed:
-        return {"success": False, "error": f"Conversation '{conversation_id}' not found."}
-    return {"success": True, "conversation_id": conversation_id, "error": None}
+        if not existed:
+            return {"success": False, "error": f"Conversation '{conversation_id}' not found."}
+        return {"success": True, "conversation_id": conversation_id, "error": None}
 
 
 def reconcile_conversation_index(
@@ -461,15 +511,17 @@ def reconcile_conversation_index(
                 continue
 
             cid = raw["conversation_id"]
-            col_id = raw.get("collection_id")
+            ws_id = raw.get("workspace_id") or None
+            scope_type = "workspace" if ws_id else "conversation"
+            scope_id = ws_id if ws_id else cid
             valid_entries[cid] = {
                 "conversation_id": cid,
                 "title": str(raw.get("title") or "New Conversation"),
                 "created_at": str(raw.get("created_at") or ""),
                 "updated_at": str(raw.get("updated_at") or ""),
-                "workspace_id": str(raw.get("workspace_id") or DEFAULT_WORKSPACE_ID),
-                "scope_type": str(raw.get("scope_type") or ("collection" if col_id else "workspace")),
-                "collection_id": col_id,
+                "workspace_id": ws_id,
+                "scope_type": scope_type,
+                "scope_id": scope_id,
                 "answer_style": str(raw.get("answer_style") or "balanced"),
                 "message_count": len(raw["messages"]),
             }

@@ -6,7 +6,7 @@ from src.retrieval.hybrid_retriever import retrieve_hybrid_chunks
 from src.retrieval.lexical_retriever import retrieve_bm25_chunks
 from src.retrieval.reranker import CrossEncoderReranker
 from src.retrieval.retriever import retrieve_relevant_chunks
-from src.services.collection_service import create_collection
+from src.services.conversation_service import create_conversation
 from src.services.library_service import upload_and_index_file
 from src.services.question_service import answer_question
 from src.services.workspace_service import create_workspace
@@ -28,14 +28,13 @@ def test_scoped_dense_bm25_hybrid_and_metadata_filters(tmp_path, s14_embedder):
     up_dir = tmp_path / "uploads"
     va_dir = tmp_path / "va"
     lex_dir = tmp_path / "lex"
+    conv_dir = tmp_path / "convs"
     store = VectorStore(persist_dir=tmp_path / "chroma", collection_name="scope_test")
 
     ws_a = create_workspace("Workspace A", manifest_path=w_path)["workspace"]["workspace_id"]
     ws_b = create_workspace("Workspace B", manifest_path=w_path)["workspace"]["workspace_id"]
-    col_a1 = create_collection(ws_a, "Java Notes", manifest_path=w_path)["collection"]["collection_id"]
-    col_a2 = create_collection(ws_a, "Python Notes", manifest_path=w_path)["collection"]["collection_id"]
-    col_b1 = create_collection(ws_b, "Private Work", manifest_path=w_path)["collection"]["collection_id"]
-    col_empty = create_collection(ws_a, "Empty Collection", manifest_path=w_path)["collection"]["collection_id"]
+    ws_empty = create_workspace("Empty WS", manifest_path=w_path)["workspace"]["workspace_id"]
+    conv_solo = create_conversation(workspace_id=None, title="Solo", conversations_dir=conv_dir)["conversation_id"]
 
     up_a1 = upload_and_index_file(
         "java.txt",
@@ -47,8 +46,8 @@ def test_scoped_dense_bm25_hybrid_and_metadata_filters(tmp_path, s14_embedder):
         visual_analysis_dir=va_dir,
         lexical_index_dir=lex_dir,
         workspace_id=ws_a,
-        collection_id=col_a1,
         workspace_manifest_path=w_path,
+        conversations_dir=conv_dir,
     )
     upload_and_index_file(
         "python.txt",
@@ -59,9 +58,9 @@ def test_scoped_dense_bm25_hybrid_and_metadata_filters(tmp_path, s14_embedder):
         manifest_path=m_path,
         visual_analysis_dir=va_dir,
         lexical_index_dir=lex_dir,
-        workspace_id=ws_a,
-        collection_id=col_a2,
+        conversation_id=conv_solo,
         workspace_manifest_path=w_path,
+        conversations_dir=conv_dir,
     )
     upload_and_index_file(
         "secret_b.txt",
@@ -73,8 +72,8 @@ def test_scoped_dense_bm25_hybrid_and_metadata_filters(tmp_path, s14_embedder):
         visual_analysis_dir=va_dir,
         lexical_index_dir=lex_dir,
         workspace_id=ws_b,
-        collection_id=col_b1,
         workspace_manifest_path=w_path,
+        conversations_dir=conv_dir,
     )
 
     # 1. Dense isolation: query for Workspace B term in Workspace A returns 0 Workspace B chunks
@@ -119,8 +118,8 @@ def test_scoped_dense_bm25_hybrid_and_metadata_filters(tmp_path, s14_embedder):
     assert hyb_ws_a["success"] is True
     assert all(r.get("workspace_id") == ws_a for r in hyb_ws_a["results"])
 
-    # Collection-specific: col_a1 cannot see col_a2
-    hyb_col_a1 = retrieve_hybrid_chunks(
+    # Standalone conversation cannot see workspace docs; only sees its own
+    hyb_solo = retrieve_hybrid_chunks(
         "Asyncio event loops",
         mode="hybrid",
         embedding_service=s14_embedder,
@@ -129,12 +128,12 @@ def test_scoped_dense_bm25_hybrid_and_metadata_filters(tmp_path, s14_embedder):
         rerank=True,
         reranker=mock_rr,
         query_refinement=False,
-        workspace_id=ws_a,
-        collection_id=col_a1,
+        scope_type="conversation",
+        scope_id=conv_solo,
     )
-    assert all(r.get("collection_id") == col_a1 for r in hyb_col_a1["results"])
+    assert all(r.get("scope_id") == conv_solo for r in hyb_solo["results"])
 
-    # Empty collection returns zero results without leaking
+    # Empty workspace returns zero results without leaking
     qa_empty = answer_question(
         "HashMap",
         embedding_service=s14_embedder,
@@ -142,8 +141,9 @@ def test_scoped_dense_bm25_hybrid_and_metadata_filters(tmp_path, s14_embedder):
         lexical_index_dir=lex_dir,
         rerank=False,
         query_refinement=False,
-        workspace_id=ws_a,
-        collection_id=col_empty,
+        workspace_id=ws_empty,
+        scope_type="workspace",
+        scope_id=ws_empty,
     )
     assert qa_empty["retrieved_chunks"] == []
     assert qa_empty["answer_mode"] == "insufficient_evidence"
@@ -158,7 +158,8 @@ def test_scoped_dense_bm25_hybrid_and_metadata_filters(tmp_path, s14_embedder):
         rerank=False,
         query_refinement=False,
         workspace_id=ws_a,
-        collection_id=col_a1,
+        scope_type="workspace",
+        scope_id=ws_a,
         metadata_filters={"content_type": "table", "file_id": up_a1["file_id"]},
     )
     assert tbl_only["results"]

@@ -54,7 +54,7 @@ def test_multimodal_image_indexing_stores_ocr_and_vision_under_same_file_id(
 
     png_bytes = (SAMPLE_DIR / "sample_notice.png").read_bytes()
     with patch(
-        "src.ingestion.ingestion_pipeline.analyze_image_visuals",
+        "src.ingestion.ingestion_pipeline.analyze_image_visuals_routed",
         return_value=vision_mock,
     ):
         res = upload_and_index_file(
@@ -80,7 +80,7 @@ def test_multimodal_image_indexing_stores_ocr_and_vision_under_same_file_id(
 
     # Re-uploading identical content does not create duplicates
     with patch(
-        "src.ingestion.ingestion_pipeline.analyze_image_visuals",
+        "src.ingestion.ingestion_pipeline.analyze_image_visuals_routed",
         return_value=vision_mock,
     ):
         dup = upload_and_index_file(

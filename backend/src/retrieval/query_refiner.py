@@ -2,10 +2,8 @@ import json
 import re
 from typing import Any
 
-import requests
-
 from config import Config
-from src.qa.ollama_client import is_local_ollama_url
+from src.qa.provider_router import execute_json_with_failover, is_any_provider_configured
 from src.retrieval.reranker import extract_technical_identifiers
 
 QUERY_CATEGORIES = ("direct", "exact_identifier", "conceptual", "multi_part", "comparison")
@@ -93,47 +91,28 @@ def _preserves_identifiers(candidate_query: str, identifiers: list[str]) -> bool
     return any(ident.lower() in lowered for ident in identifiers)
 
 
-def _call_ollama_refine(
+def _call_routed_refine(
     question: str,
     query_type: str,
-    model: str,
-    base_url: str,
     timeout: int,
-    allow_remote: bool,
-) -> list[str]:
-    clean_url = (base_url or "").strip().rstrip("/")
-    if not clean_url or not model:
-        return []
-    if not allow_remote and not is_local_ollama_url(clean_url):
-        return []
-
+) -> tuple[list[str], str]:
     user_prompt = (
         f"Query category: {query_type}\n"
         f"Original user question: {question}\n"
         "Return JSON with `refined_queries` (at most 2 short search queries)."
     )
-    payload = {
-        "model": model,
-        "messages": [
-            {"role": "system", "content": _REFINEMENT_SYSTEM_PROMPT},
-            {"role": "user", "content": user_prompt},
-        ],
-        "stream": False,
-        "think": False,
-        "format": QUERY_REFINEMENT_SCHEMA,
-        "options": {"temperature": 0.0},
-    }
-    resp = requests.post(f"{clean_url}/api/chat", json=payload, timeout=timeout)
-    resp.raise_for_status()
-    data = resp.json()
-    raw_content = ((data.get("message") or {}).get("content") or "").strip()
-    if not raw_content:
-        return []
-    parsed = json.loads(raw_content)
+    routed = execute_json_with_failover(
+        system_prompt=_REFINEMENT_SYSTEM_PROMPT,
+        user_prompt=user_prompt,
+        timeout=timeout,
+        temperature=0.0,
+        required_keys=("refined_queries",),
+    )
+    parsed = routed["data"]
     raw_queries = parsed.get("refined_queries")
     if not isinstance(raw_queries, list):
-        return []
-    return [str(q).strip() for q in raw_queries if isinstance(q, str) and str(q).strip()]
+        return [], f"{routed['provider']}_llm"
+    return [str(q).strip() for q in raw_queries if isinstance(q, str) and str(q).strip()], f"{routed['provider']}_llm"
 
 
 def refine_query(
@@ -186,24 +165,23 @@ def refine_query(
     method = "heuristic"
     error_msg: str | None = None
 
-    if use_llm and (llm_caller is not None or (Config.LLM_PROVIDER.lower() == "ollama" and Config.OLLAMA_MODEL)):
+    if use_llm and (llm_caller is not None or is_any_provider_configured()):
         try:
             if llm_caller is not None:
                 candidate_rewrites = llm_caller(clean_question, query_type)
+                if candidate_rewrites:
+                    method = "gemini_llm"
             else:
                 resolved_timeout = int(
                     timeout if timeout is not None else Config.QUERY_REFINEMENT_TIMEOUT_SECONDS
                 )
-                candidate_rewrites = _call_ollama_refine(
+                candidate_rewrites, routed_method = _call_routed_refine(
                     question=clean_question,
                     query_type=query_type,
-                    model=Config.OLLAMA_MODEL,
-                    base_url=Config.OLLAMA_BASE_URL,
                     timeout=resolved_timeout,
-                    allow_remote=Config.OLLAMA_ALLOW_REMOTE,
                 )
-            if candidate_rewrites:
-                method = "ollama_llm"
+                if candidate_rewrites:
+                    method = routed_method
         except Exception as exc:
             error_msg = str(exc)
             candidate_rewrites = []

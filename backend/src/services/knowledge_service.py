@@ -13,11 +13,21 @@ def index_file(
     file_id: str | None = None,
     workspace_id: str | None = None,
     collection_id: str | None = None,
+    scope_type: str | None = None,
+    scope_id: str | None = None,
+    conversation_id: str | None = None,
     version_id: str | None = None,
     is_current_version: bool = True,
+    enable_vision: bool | None = None,
+    vision_provider: str | None = None,
 ) -> dict:
     """Run Stage 02 extraction followed by Stage 03 cleaning, chunking, embedding, and storage."""
-    ingestion_result = ingest_file(file_name, file_bytes)
+    ingestion_result = ingest_file(
+        file_name,
+        file_bytes,
+        enable_vision=enable_vision,
+        vision_provider=vision_provider,
+    )
     clean_name = ingestion_result["file_name"]
     file_type = ingestion_result["file_type"]
     resolved_file_id = file_id or (build_file_id(clean_name) if clean_name else "")
@@ -51,6 +61,9 @@ def index_file(
             max_seq_length=embedder.max_seq_length,
             workspace_id=workspace_id,
             collection_id=collection_id,
+            scope_type=scope_type,
+            scope_id=scope_id,
+            conversation_id=conversation_id,
             version_id=version_id,
             is_current_version=is_current_version,
         )

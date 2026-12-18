@@ -101,15 +101,21 @@ def build_chroma_where(
     collection_id: str | None = None,
     metadata_filters: dict | None = None,
     include_historical: bool = False,
+    scope_type: str | None = None,
+    scope_id: str | None = None,
 ) -> dict | None:
-    """Build a valid ChromaDB metadata filter dict for workspace/collection/version/classification scopes."""
+    """Build a valid ChromaDB metadata filter dict for workspace/conversation/version/classification scopes."""
     clauses: list[dict] = []
     if not include_historical:
         clauses.append({"is_current_version": {"$ne": False}})
-    if workspace_id:
-        clauses.append({"workspace_id": str(workspace_id)})
-    if collection_id:
-        clauses.append({"collection_id": str(collection_id)})
+    if scope_type and scope_id:
+        clauses.append({"scope_type": str(scope_type)})
+        clauses.append({"scope_id": str(scope_id)})
+    else:
+        if workspace_id:
+            clauses.append({"workspace_id": str(workspace_id)})
+        if collection_id:
+            clauses.append({"collection_id": str(collection_id)})
     if isinstance(metadata_filters, dict):
         for key in ("file_type", "content_type", "file_id", "document_type"):
             val = metadata_filters.get(key)
@@ -152,6 +158,8 @@ def retrieve_relevant_chunks(
     workspace_id: str | None = None,
     collection_id: str | None = None,
     metadata_filters: dict | None = None,
+    scope_type: str | None = None,
+    scope_id: str | None = None,
 ) -> dict:
     """Embed a natural-language question and retrieve above-threshold chunks from ChromaDB."""
     clean_question = question.strip() if isinstance(question, str) else ""
@@ -206,7 +214,7 @@ def retrieve_relevant_chunks(
                 "results": [],
                 "below_threshold_count": 0,
                 "warnings": [
-                    "The knowledge collection is currently empty. Index documents before asking questions."
+                    "The knowledge library is currently empty. Index documents before asking questions."
                 ],
                 "error": None,
             }
@@ -214,6 +222,8 @@ def retrieve_relevant_chunks(
             workspace_id=workspace_id,
             collection_id=collection_id,
             metadata_filters=metadata_filters,
+            scope_type=scope_type,
+            scope_id=scope_id,
         )
         has_topic_tag = isinstance(metadata_filters, dict) and bool(
             metadata_filters.get("topic") or metadata_filters.get("tag")
@@ -285,6 +295,9 @@ def retrieve_relevant_chunks(
             "structure_version",
             "workspace_id",
             "collection_id",
+            "scope_type",
+            "scope_id",
+            "conversation_id",
             "version_id",
             "document_type",
         ):

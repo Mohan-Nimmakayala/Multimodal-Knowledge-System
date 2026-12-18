@@ -10,9 +10,7 @@ from src.indexing.vector_store import VectorStore
 
 DEFAULT_WORKSPACE_ID = "ws_default"
 DEFAULT_WORKSPACE_NAME = "Default Workspace"
-DEFAULT_COLLECTION_ID = "col_default"
-DEFAULT_COLLECTION_NAME = "General Knowledge"
-WORKSPACE_SCHEMA_VERSION = "stage14_v1"
+WORKSPACE_SCHEMA_VERSION = "phase4_v1"
 
 
 def _now_iso() -> str:
@@ -20,29 +18,10 @@ def _now_iso() -> str:
 
 
 def _default_registry() -> dict:
-    now = _now_iso()
     return {
         "schema_version": WORKSPACE_SCHEMA_VERSION,
-        "migrated_stages": [],
-        "workspaces": {
-            DEFAULT_WORKSPACE_ID: {
-                "workspace_id": DEFAULT_WORKSPACE_ID,
-                "name": DEFAULT_WORKSPACE_NAME,
-                "is_default": True,
-                "created_at": now,
-                "updated_at": now,
-            }
-        },
-        "collections": {
-            DEFAULT_COLLECTION_ID: {
-                "collection_id": DEFAULT_COLLECTION_ID,
-                "workspace_id": DEFAULT_WORKSPACE_ID,
-                "name": DEFAULT_COLLECTION_NAME,
-                "is_default": True,
-                "created_at": now,
-                "updated_at": now,
-            }
-        },
+        "migrated_stages": [WORKSPACE_SCHEMA_VERSION],
+        "workspaces": {},
     }
 
 
@@ -62,39 +41,10 @@ def load_workspace_registry(
             f"Workspace registry '{manifest_path.name}' is corrupted and cannot be read: {exc}"
         ) from exc
 
-    if (
-        not isinstance(raw, dict)
-        or not isinstance(raw.get("workspaces"), dict)
-        or not isinstance(raw.get("collections"), dict)
-    ):
+    if not isinstance(raw, dict) or not isinstance(raw.get("workspaces"), dict):
         raise RuntimeError(
             f"Workspace registry '{manifest_path.name}' has an invalid structure."
         )
-
-    # Ensure default workspace and collection always exist with stable IDs
-    changed = False
-    now = _now_iso()
-    if DEFAULT_WORKSPACE_ID not in raw["workspaces"]:
-        raw["workspaces"][DEFAULT_WORKSPACE_ID] = {
-            "workspace_id": DEFAULT_WORKSPACE_ID,
-            "name": DEFAULT_WORKSPACE_NAME,
-            "is_default": True,
-            "created_at": now,
-            "updated_at": now,
-        }
-        changed = True
-    if DEFAULT_COLLECTION_ID not in raw["collections"]:
-        raw["collections"][DEFAULT_COLLECTION_ID] = {
-            "collection_id": DEFAULT_COLLECTION_ID,
-            "workspace_id": DEFAULT_WORKSPACE_ID,
-            "name": DEFAULT_COLLECTION_NAME,
-            "is_default": True,
-            "created_at": now,
-            "updated_at": now,
-        }
-        changed = True
-    if changed:
-        save_workspace_registry(manifest_path, raw)
     return raw
 
 
@@ -103,11 +53,7 @@ def save_workspace_registry(
     registry: dict,
 ) -> None:
     """Validate and atomically persist the workspace registry."""
-    if (
-        not isinstance(registry, dict)
-        or not isinstance(registry.get("workspaces"), dict)
-        or not isinstance(registry.get("collections"), dict)
-    ):
+    if not isinstance(registry, dict) or not isinstance(registry.get("workspaces"), dict):
         raise ValueError("Cannot persist invalid workspace registry structure.")
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = manifest_path.with_suffix(".json.tmp")
@@ -197,24 +143,63 @@ def rename_workspace(
 def delete_workspace(
     workspace_id: str,
     manifest_path: Path = Config.WORKSPACE_MANIFEST_PATH,
+    conversations_dir: Path | None = None,
+    library_manifest_path: Path | None = None,
 ) -> dict:
-    """Delete an empty non-default workspace only after all its collections are removed."""
-    if workspace_id == DEFAULT_WORKSPACE_ID:
-        return {"success": False, "error": "Cannot delete the Default Workspace."}
-
+    """Delete an empty workspace only when it owns no conversations and no documents."""
     reg = load_workspace_registry(manifest_path)
     if workspace_id not in reg["workspaces"]:
         return {"success": False, "error": f"Workspace '{workspace_id}' not found."}
 
-    owned_cols = [
-        c for c in reg["collections"].values() if c.get("workspace_id") == workspace_id
-    ]
-    if owned_cols:
+    owned_convs = 0
+    if conversations_dir is not None:
+        idx_path = conversations_dir / "index.json"
+        if idx_path.is_file():
+            try:
+                idx_raw = json.loads(idx_path.read_text(encoding="utf-8"))
+                for c in (idx_raw.get("conversations") or {}).values():
+                    if c.get("workspace_id") == workspace_id:
+                        owned_convs += 1
+            except Exception:
+                pass
+        else:
+            for p in conversations_dir.glob("*.json"):
+                if p.name == "index.json":
+                    continue
+                try:
+                    c = json.loads(p.read_text(encoding="utf-8"))
+                    if isinstance(c, dict) and c.get("workspace_id") == workspace_id:
+                        owned_convs += 1
+                except Exception:
+                    pass
+
+    owned_docs = 0
+    if library_manifest_path is not None and library_manifest_path.is_file():
+        try:
+            lib_raw = json.loads(library_manifest_path.read_text(encoding="utf-8"))
+            for d in (lib_raw.get("documents") or {}).values():
+                if not isinstance(d, dict):
+                    continue
+                st = d.get("scope_type")
+                sid = d.get("scope_id")
+                if (st == "workspace" and sid == workspace_id) or (
+                    not st and d.get("workspace_id") == workspace_id
+                ):
+                    owned_docs += 1
+        except Exception:
+            pass
+
+    if owned_convs > 0 or owned_docs > 0:
+        parts = []
+        if owned_convs > 0:
+            parts.append(f"{owned_convs} conversation(s)")
+        if owned_docs > 0:
+            parts.append(f"{owned_docs} document(s)")
         return {
             "success": False,
             "error": (
-                f"Workspace still contains {len(owned_cols)} collection(s). "
-                "Empty and delete all collections before deleting the workspace."
+                f"Workspace still contains {' and '.join(parts)}. "
+                "Move or delete them before deleting the workspace."
             ),
         }
 

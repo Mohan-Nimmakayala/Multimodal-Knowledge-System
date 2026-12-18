@@ -203,14 +203,22 @@ class LexicalIndex:
         workspace_id: str | None = None,
         collection_id: str | None = None,
         metadata_filters: dict | None = None,
+        scope_type: str | None = None,
+        scope_id: str | None = None,
     ) -> bool:
         meta = rec.get("metadata") or {}
         if meta.get("is_current_version") is False:
             return False
-        if workspace_id and str(meta.get("workspace_id") or "") != str(workspace_id):
-            return False
-        if collection_id and str(meta.get("collection_id") or "") != str(collection_id):
-            return False
+        if scope_type and scope_id:
+            if str(meta.get("scope_type") or "") != str(scope_type):
+                return False
+            if str(meta.get("scope_id") or "") != str(scope_id):
+                return False
+        else:
+            if workspace_id and str(meta.get("workspace_id") or "") != str(workspace_id):
+                return False
+            if collection_id and str(meta.get("collection_id") or "") != str(collection_id):
+                return False
         if isinstance(metadata_filters, dict):
             for key in ("file_type", "content_type", "file_id", "document_type"):
                 val = metadata_filters.get(key)
@@ -240,6 +248,8 @@ class LexicalIndex:
         workspace_id: str | None = None,
         collection_id: str | None = None,
         metadata_filters: dict | None = None,
+        scope_type: str | None = None,
+        scope_id: str | None = None,
     ) -> list[dict]:
         """Search the synchronized BM25 index within the eligible current-version scope before top-k selection."""
         if self.retriever is None or not self.records:
@@ -252,6 +262,7 @@ class LexicalIndex:
         has_historical = any((r.get("metadata") or {}).get("is_current_version") is False for r in self.records)
         has_scope = bool(
             has_historical
+            or (scope_type and scope_id)
             or workspace_id
             or collection_id
             or (
@@ -272,6 +283,8 @@ class LexicalIndex:
                     workspace_id=workspace_id,
                     collection_id=collection_id,
                     metadata_filters=metadata_filters,
+                    scope_type=scope_type,
+                    scope_id=scope_id,
                 )
                 else 0.0
                 for rec in self.records
@@ -321,6 +334,9 @@ class LexicalIndex:
                 "structure_version",
                 "workspace_id",
                 "collection_id",
+                "scope_type",
+                "scope_id",
+                "conversation_id",
                 "version_id",
                 "document_type",
             ):
@@ -343,6 +359,8 @@ def retrieve_bm25_chunks(
     workspace_id: str | None = None,
     collection_id: str | None = None,
     metadata_filters: dict | None = None,
+    scope_type: str | None = None,
+    scope_id: str | None = None,
 ) -> dict:
     """Retrieve keyword-matched chunks from the synchronized local BM25S index."""
     clean_question = question.strip() if isinstance(question, str) else ""
@@ -366,7 +384,7 @@ def retrieve_bm25_chunks(
                 "results": [],
                 "index_rebuilt": False,
                 "warnings": [
-                    "The knowledge collection is currently empty. Index documents before asking questions."
+                    "The knowledge library is currently empty. Index documents before asking questions."
                 ],
                 "error": None,
             }
@@ -379,6 +397,8 @@ def retrieve_bm25_chunks(
             workspace_id=workspace_id,
             collection_id=collection_id,
             metadata_filters=metadata_filters,
+            scope_type=scope_type,
+            scope_id=scope_id,
         )
         return {
             "success": True,

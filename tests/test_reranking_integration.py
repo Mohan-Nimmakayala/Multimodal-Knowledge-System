@@ -4,6 +4,7 @@ import pytest
 
 from src.indexing.embedding_service import EmbeddingService
 from src.indexing.vector_store import VectorStore
+from src.qa.answer_generator import AnswerGenerator
 from src.retrieval.hybrid_retriever import retrieve_hybrid_chunks
 from src.retrieval.reranker import CrossEncoderReranker
 from src.services.knowledge_service import index_file
@@ -86,6 +87,7 @@ def test_question_service_preserves_original_question_and_fallback_label(
         embedding_service=stage11_embedder,
         vector_store=stage11_store,
         lexical_index_dir=lex_dir,
+        answer_generator=AnswerGenerator(provider="", api_key="", model=""),
         rerank=True,
         reranker=broken_reranker,
         query_refinement=True,

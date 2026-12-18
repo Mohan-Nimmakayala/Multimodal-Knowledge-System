@@ -1,14 +1,22 @@
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from src.qa.answer_generator import (
-    QWEN_SYSTEM_PROMPT,
+    SYSTEM_PROMPT,
     AnswerGenerator,
     determine_answer_style,
 )
 
 
+def _mock_gemini_resp(content: str):
+    resp = MagicMock()
+    resp.status_code = 200
+    resp.raise_for_status.return_value = None
+    resp.json.return_value = {"choices": [{"message": {"content": content}}]}
+    return resp
+
+
 def test_qwen_system_prompt_enforces_prose_default_and_grounding():
-    lower = QWEN_SYSTEM_PROMPT.lower()
+    lower = SYSTEM_PROMPT.lower()
     assert "only" in lower
     assert "untrusted" in lower
     assert "natural explanatory prose is the default" in lower
@@ -36,7 +44,7 @@ def test_determine_answer_style_all_required_intents():
 
 def test_infographic_evidence_does_not_force_table_for_explanatory_question():
     gen = AnswerGenerator(
-        provider="ollama", model="qwen3.5:4b", base_url="http://localhost:11434"
+        provider="openai_compatible", api_key="test-key", model="gemini-3.6-flash"
     )
     infographic_chunk = [
         {
@@ -65,19 +73,14 @@ def test_infographic_evidence_does_not_force_table_for_explanatory_question():
     )
 
     with patch(
-        "src.qa.answer_generator.call_ollama_chat",
-        return_value={
-            "status": "answered",
-            "answer_markdown": prose_steps,
-            "citation_ids": ["C1"],
-            "limitations": "",
-        },
-    ) as chat_mock:
+        "src.qa.answer_generator.requests.post",
+        return_value=_mock_gemini_resp(prose_steps),
+    ) as post_mock:
         res = gen.generate_answer(
             "Explain how Graph RAG works in simple way.", infographic_chunk
         )
 
-    sent_user_prompt = chat_mock.call_args.kwargs["user_prompt"]
+    sent_user_prompt = post_mock.call_args.kwargs["json"]["messages"][1]["content"]
     assert "Preferred Answer Format: steps" in sent_user_prompt
     assert res["answer_mode"] == "llm_generated"
     assert res["answer_style"] == "steps"
@@ -87,7 +90,7 @@ def test_infographic_evidence_does_not_force_table_for_explanatory_question():
 
 def test_comparison_table_and_insufficient_evidence_handling():
     gen = AnswerGenerator(
-        provider="ollama", model="qwen3.5:4b", base_url="http://localhost:11434"
+        provider="openai_compatible", api_key="test-key", model="gemini-3.6-flash"
     )
     chunks = [
         {
@@ -107,13 +110,8 @@ def test_comparison_table_and_insufficient_evidence_handling():
         "| Methods | Abstract and concrete [C1] | Only abstract [C1] |"
     )
     with patch(
-        "src.qa.answer_generator.call_ollama_chat",
-        return_value={
-            "status": "answered",
-            "answer_markdown": table_md,
-            "citation_ids": ["C1"],
-            "limitations": "",
-        },
+        "src.qa.answer_generator.requests.post",
+        return_value=_mock_gemini_resp(table_md),
     ):
         res = gen.generate_answer(
             "Give me the differences between abstract classes and interfaces.", chunks
@@ -125,13 +123,10 @@ def test_comparison_table_and_insufficient_evidence_handling():
     assert "[C1]" in res["answer"]
 
     with patch(
-        "src.qa.answer_generator.call_ollama_chat",
-        return_value={
-            "status": "insufficient_evidence",
-            "answer_markdown": "The retrieved passages do not state memory usage.",
-            "citation_ids": [],
-            "limitations": "Memory overhead is not covered.",
-        },
+        "src.qa.answer_generator.requests.post",
+        return_value=_mock_gemini_resp(
+            "INSUFFICIENT_EVIDENCE: Memory overhead is not covered."
+        ),
     ):
         insuff = gen.generate_answer("Compare memory overhead.", chunks)
 

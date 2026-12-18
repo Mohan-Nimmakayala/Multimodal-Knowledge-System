@@ -4,11 +4,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-import requests
-
 from config import Config
 from src.indexing.vector_store import VectorStore
-from src.qa.ollama_client import is_local_ollama_url
+from src.qa.provider_router import execute_json_with_failover, is_any_provider_configured
 from src.retrieval.lexical_retriever import invalidate_lexical_index
 
 ALLOWED_DOCUMENT_TYPES = (
@@ -147,16 +145,14 @@ def _validate_classification_payload(payload: dict) -> dict | None:
     }
 
 
-def classify_document_with_ollama(
+def classify_document_with_gemini(
     file_name: str,
     content_units: list[dict],
-    model: str = Config.OLLAMA_MODEL,
-    base_url: str = Config.OLLAMA_BASE_URL,
+    model: str | None = None,
     timeout: int = Config.QUERY_REFINEMENT_TIMEOUT_SECONDS,
-    allow_remote: bool = Config.OLLAMA_ALLOW_REMOTE,
     llm_caller: Any = None,
 ) -> dict:
-    """Generate a validated AI classification suggestion without altering document ownership."""
+    """Generate a validated AI classification suggestion using Gemini without altering document ownership."""
     excerpt = build_classification_excerpt(file_name, content_units)
     if not excerpt or len(excerpt.strip()) < 15:
         return {
@@ -165,40 +161,29 @@ def classify_document_with_ollama(
             "error": "Document contains insufficient text for classification.",
         }
 
+    resolved_model = (model or Config.GEMINI_MODEL or "gemini-3.6-flash").strip() or "gemini-3.6-flash"
+    used_provider = "gemini"
     try:
         if llm_caller is not None:
             parsed = llm_caller(excerpt)
             if isinstance(parsed, str):
                 parsed = json.loads(parsed)
         else:
-            clean_url = (base_url or "").strip().rstrip("/")
-            if not clean_url or not model:
+            if not is_any_provider_configured():
                 return {
                     "success": False,
                     "classification_status": "pending",
-                    "error": "Ollama model is not configured.",
+                    "error": "No LLM provider credentials configured.",
                 }
-            if not allow_remote and not is_local_ollama_url(clean_url):
-                return {
-                    "success": False,
-                    "classification_status": "failed",
-                    "error": "Remote Ollama endpoint blocked.",
-                }
-            req_payload = {
-                "model": model,
-                "messages": [
-                    {"role": "system", "content": _CLASSIFY_SYSTEM_PROMPT},
-                    {"role": "user", "content": excerpt},
-                ],
-                "stream": False,
-                "think": False,
-                "format": CLASSIFICATION_SCHEMA,
-                "options": {"temperature": 0.0},
-            }
-            resp = requests.post(f"{clean_url}/api/chat", json=req_payload, timeout=timeout)
-            resp.raise_for_status()
-            raw_content = ((resp.json().get("message") or {}).get("content") or "").strip()
-            parsed = json.loads(raw_content)
+            routed = execute_json_with_failover(
+                system_prompt=_CLASSIFY_SYSTEM_PROMPT,
+                user_prompt=excerpt,
+                timeout=timeout,
+                temperature=0.0,
+            )
+            parsed = routed["data"]
+            resolved_model = routed["model"]
+            used_provider = routed["provider"]
 
         validated = _validate_classification_payload(parsed)
         if not validated:
@@ -211,7 +196,8 @@ def classify_document_with_ollama(
             "success": True,
             "classification_status": "suggested",
             "classification_source": "ai_suggested",
-            "classification_model": model,
+            "classification_model": resolved_model,
+            "classification_provider": used_provider,
             "classification_timestamp": _now_iso(),
             **validated,
             "error": None,
@@ -295,7 +281,7 @@ def classify_and_store_suggestion(
             "error": None,
         }
 
-    cls_res = classify_document_with_ollama(
+    cls_res = classify_document_with_gemini(
         entry.get("file_name", "document"),
         content_units,
         llm_caller=llm_caller,

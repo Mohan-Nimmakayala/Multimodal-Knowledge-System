@@ -12,7 +12,6 @@ from src.indexing.vector_store import VectorStore
 from src.processing.chunker import compute_content_sha256
 from src.retrieval.lexical_retriever import invalidate_lexical_index
 from src.services.knowledge_service import index_file
-from src.services.workspace_service import DEFAULT_COLLECTION_ID, DEFAULT_WORKSPACE_ID
 
 
 def _now_iso() -> str:
@@ -281,8 +280,10 @@ def create_document_version(
     next_num = len(versions_map) + 1
     new_vid = generate_version_id(next_num)
     clean_name = Path(file_name).name if file_name else entry.get("file_name", "document")
-    ws_id = entry.get("workspace_id") or DEFAULT_WORKSPACE_ID
-    col_id = entry.get("collection_id") or DEFAULT_COLLECTION_ID
+    ws_id = entry.get("workspace_id")
+    conv_id = entry.get("conversation_id")
+    scope_type = entry.get("scope_type") or ("workspace" if ws_id else ("conversation" if conv_id else None))
+    scope_id = entry.get("scope_id") or ws_id or conv_id
 
     try:
         stored_path = _safe_version_path(versions_dir, file_id, new_vid, clean_name)
@@ -301,7 +302,9 @@ def create_document_version(
         vector_store=store,
         file_id=file_id,
         workspace_id=ws_id,
-        collection_id=col_id,
+        scope_type=scope_type,
+        scope_id=scope_id,
+        conversation_id=conv_id,
         version_id=new_vid,
         is_current_version=False,
     )
@@ -448,8 +451,10 @@ def restore_document_version(
         }
 
     store = vector_store or VectorStore()
-    ws_id = entry.get("workspace_id") or DEFAULT_WORKSPACE_ID
-    col_id = entry.get("collection_id") or DEFAULT_COLLECTION_ID
+    ws_id = entry.get("workspace_id")
+    conv_id = entry.get("conversation_id")
+    scope_type = entry.get("scope_type") or ("workspace" if ws_id else ("conversation" if conv_id else None))
+    scope_id = entry.get("scope_id") or ws_id or conv_id
     cls_fields = _classification_chroma_fields(entry)
 
     existing_target = store.collection.get(
@@ -465,7 +470,9 @@ def restore_document_version(
             vector_store=store,
             file_id=file_id,
             workspace_id=ws_id,
-            collection_id=col_id,
+            scope_type=scope_type,
+            scope_id=scope_id,
+            conversation_id=conv_id,
             version_id=version_id,
             is_current_version=False,
         )

@@ -118,17 +118,17 @@ def test_end_to_end_graph_rag_answer_and_conversation_persistence(tmp_path):
 
     captured_prompts = []
 
-    def _fake_ollama(**kwargs):
-        captured_prompts.append(kwargs["user_prompt"])
-        return {
-            "status": "answered",
-            "answer_markdown": "Component A uses Component B [C1], and Component B stores Data C [C2].",
-            "citation_ids": ["C1", "C2"],
-            "limitations": "",
-        }
+    def _fake_post(*args, **kwargs):
+        msgs = (kwargs.get("json") or {}).get("messages") or []
+        captured_prompts.append(msgs[1]["content"])
+        return type("Resp", (), {
+            "status_code": 200,
+            "raise_for_status": staticmethod(lambda: None),
+            "json": staticmethod(lambda: {"choices": [{"message": {"content": "Component A uses Component B [C1], and Component B stores Data C [C2]."}}]}),
+        })()
 
-    with patch("src.qa.answer_generator.call_ollama_chat", side_effect=_fake_ollama):
-        gen = AnswerGenerator(provider="ollama", model="qwen3.5:4b", base_url="http://localhost:11434")
+    with patch("src.qa.answer_generator.requests.post", side_effect=_fake_post):
+        gen = AnswerGenerator(provider="openai_compatible", api_key="test-key", model="gemini-3.6-flash")
         qa = answer_question(
             "How are Component A and Data C connected?",
             vector_store=vstore,

@@ -99,13 +99,14 @@ def test_runtime_health_and_container_artifacts(tmp_path, monkeypatch):
     monkeypatch.setattr(Config, "CHROMA_PERSIST_DIR", tmp_path / "vector_store")
     monkeypatch.setattr(Config, "LEXICAL_INDEX_DIR", tmp_path / "lexical_index")
     monkeypatch.setattr(Config, "CONVERSATIONS_DIR", tmp_path / "conversations")
-    monkeypatch.setattr(Config, "LLM_PROVIDER", "ollama")
-    monkeypatch.setattr(Config, "OLLAMA_BASE_URL", "http://127.0.0.1:59999")
+    monkeypatch.setattr(Config, "LLM_PROVIDER", "auto")
+    monkeypatch.setattr(Config, "GEMINI_API_KEY", "")
+    monkeypatch.setattr(Config, "GROQ_API_KEY", "")
 
     health = run_startup_checks(check_inference=True)
     assert health["ok"] is True
     assert health["storage_ok"] is True
-    assert health["inference"]["reachable"] is False
+    assert health["inference"]["usable_provider_available"] is False
     assert health["warnings"]
 
     gen = AnswerGenerator(provider="none")

@@ -35,3 +35,9 @@ data/vector_store/*
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Frontend build & dependencies
+node_modules/
+frontend/dist/
+frontend/.env
+frontend/.env.local

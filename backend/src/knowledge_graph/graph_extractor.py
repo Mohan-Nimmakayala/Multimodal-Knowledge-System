@@ -1,11 +1,9 @@
 import json
 from typing import Any
 
-import requests
-
 from config import Config
 from src.knowledge_graph.entity_resolver import is_valid_entity_name, normalize_entity_name
-from src.qa.ollama_client import is_local_ollama_url
+from src.qa.provider_router import execute_json_with_failover, is_any_provider_configured
 
 EXTRACTION_SCHEMA_VERSION = "kg_v1"
 
@@ -187,9 +185,9 @@ def validate_extraction_result(
 def extract_chunk_graph(
     chunk_text: str,
     model_id: str | None = None,
-    base_url: str = Config.OLLAMA_BASE_URL,
+    base_url: str = "",
     timeout: int | None = None,
-    allow_remote: bool = Config.OLLAMA_ALLOW_REMOTE,
+    allow_remote: bool = False,
     llm_caller: Any = None,
 ) -> dict[str, Any]:
     """Extract and validate entities and relationships from a single document chunk."""
@@ -204,7 +202,12 @@ def extract_chunk_graph(
             "error": None,
         }
 
-    resolved_model = (model_id or Config.GRAPH_MODEL_ID or Config.OLLAMA_MODEL).strip()
+    resolved_model = (
+        model_id
+        or Config.GRAPH_MODEL_ID
+        or Config.GEMINI_MODEL
+        or "gemini-3.6-flash"
+    ).strip()
     resolved_timeout = int(timeout if timeout is not None else Config.GRAPH_EXTRACTION_TIMEOUT_SECONDS)
 
     try:
@@ -213,31 +216,21 @@ def extract_chunk_graph(
             if isinstance(parsed, str):
                 parsed = json.loads(parsed)
         else:
-            clean_url = (base_url or "").strip().rstrip("/")
-            if not clean_url or not resolved_model:
-                raise RuntimeError("Ollama graph extraction model is not configured.")
-            if not allow_remote and not is_local_ollama_url(clean_url):
-                raise RuntimeError("Remote Ollama endpoint blocked.")
+            if not is_any_provider_configured():
+                raise RuntimeError("No LLM provider credentials configured for graph extraction.")
 
             user_prompt = (
                 "Extract entities and explicitly stated relationships from this chunk:\n\n"
                 f"<chunk>\n{clean_text}\n</chunk>"
             )
-            payload = {
-                "model": resolved_model,
-                "messages": [
-                    {"role": "system", "content": _EXTRACTION_SYSTEM_PROMPT},
-                    {"role": "user", "content": user_prompt},
-                ],
-                "stream": False,
-                "think": False,
-                "format": GRAPH_EXTRACTION_SCHEMA,
-                "options": {"temperature": 0.0},
-            }
-            resp = requests.post(f"{clean_url}/api/chat", json=payload, timeout=resolved_timeout)
-            resp.raise_for_status()
-            raw_content = ((resp.json().get("message") or {}).get("content") or "").strip()
-            parsed = json.loads(raw_content)
+            routed = execute_json_with_failover(
+                system_prompt=_EXTRACTION_SYSTEM_PROMPT,
+                user_prompt=user_prompt,
+                timeout=resolved_timeout,
+                temperature=0.0,
+                required_keys=("entities", "relationships"),
+            )
+            parsed = routed["data"]
 
         validated = validate_extraction_result(clean_text, parsed)
         return {"success": True, **validated, "error": None}

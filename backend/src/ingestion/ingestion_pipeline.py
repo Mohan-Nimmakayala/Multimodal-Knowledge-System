@@ -2,7 +2,10 @@ from config import Config
 from src.ingestion.docx_extractor import extract_docx_text
 from src.ingestion.file_validator import validate_file
 from src.ingestion.image_ocr import extract_image_text
-from src.ingestion.image_understanding import analyze_image_visuals
+from src.ingestion.image_understanding import (
+    analyze_image_visuals_gemini,
+    analyze_image_visuals_routed,
+)
 from src.ingestion.pdf_extractor import extract_pdf_text
 from src.ingestion.txt_extractor import extract_txt_text
 
@@ -12,8 +15,9 @@ def _ingest_image_multimodal(
     file_bytes: bytes,
     file_type: str,
     enable_vision: bool,
+    vision_provider: str | None = None,
 ) -> dict:
-    """Run Tesseract OCR and optional Ollama vision analysis as distinct content units."""
+    """Run Tesseract OCR and optional visual analysis as distinct content units."""
     ocr_res = extract_image_text(clean_name, file_bytes, file_type=file_type)
     warnings = list(ocr_res.get("warnings") or [])
     content_units: list[dict] = []
@@ -37,8 +41,14 @@ def _ingest_image_multimodal(
 
     vision_res = None
     if enable_vision:
-        vision_res = analyze_image_visuals(clean_name, file_bytes)
+        prov_mode = (vision_provider or "auto").strip().lower()
+        if prov_mode == "gemini":
+            vision_res = analyze_image_visuals_gemini(clean_name, file_bytes)
+        else:
+            vision_res = analyze_image_visuals_routed(clean_name, file_bytes)
+
         if vision_res["success"]:
+            actual_prov = vision_res.get("provider") or "gemini"
             content_units.append(
                 {
                     "text": vision_res["searchable_text"],
@@ -48,7 +58,7 @@ def _ingest_image_multimodal(
                         "image_name": clean_name,
                         "source_type": "image_visual_analysis",
                         "modality": "image",
-                        "extraction_method": "ollama_vision",
+                        "extraction_method": f"{actual_prov}_vision",
                     },
                 }
             )
@@ -86,6 +96,8 @@ def _ingest_image_multimodal(
     }
     if vision_res and vision_res["success"]:
         metadata["vision_model"] = vision_res.get("model", "")
+        metadata["vision_provider"] = vision_res.get("provider", "")
+        metadata["vision_fallback_triggered"] = bool(vision_res.get("fallback_triggered", False))
         metadata["visual_analysis"] = {
             "title": vision_res.get("title", ""),
             "image_summary": vision_res.get("image_summary", ""),
@@ -113,6 +125,7 @@ def ingest_file(
     file_bytes: bytes,
     max_size_mb: int | None = None,
     enable_vision: bool | None = None,
+    vision_provider: str | None = None,
 ) -> dict:
     """Validate an uploaded file and route it to the matching text/OCR/vision extractor."""
     validation = validate_file(file_name, file_bytes, max_size_mb=max_size_mb)
@@ -147,7 +160,13 @@ def ingest_file(
             if enable_vision is None
             else bool(enable_vision)
         )
-        return _ingest_image_multimodal(clean_name, file_bytes, file_type, use_vision)
+        return _ingest_image_multimodal(
+            clean_name,
+            file_bytes,
+            file_type,
+            use_vision,
+            vision_provider=vision_provider,
+        )
 
     return {
         "success": False,
