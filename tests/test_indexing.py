@@ -43,7 +43,7 @@ def test_embedding_service_handles_empty_and_invalid_inputs(shared_embedder):
 
 
 def test_embedding_service_reports_model_load_error():
-    with patch("src.indexing.embedding_service.SentenceTransformer", side_effect=OSError("load fail")):
+    with patch("sentence_transformers.SentenceTransformer", side_effect=OSError("load fail")):
         with pytest.raises(RuntimeError, match="Failed to load embedding model"):
             EmbeddingService(model_name="nonexistent/mock-model-for-test", device="cpu")
 

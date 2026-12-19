@@ -28,6 +28,73 @@ class VectorStore:
                 f"Failed to initialize ChromaDB collection '{self.collection_name}': {exc}"
             ) from exc
 
+    def get_embedding_metadata(self) -> dict:
+        """Return persisted embedding metadata from ChromaDB collection metadata."""
+        raw = self.collection.metadata or {}
+        if "embedding_provider" not in raw:
+            return {}
+        return {
+            "embedding_provider": str(raw.get("embedding_provider", "")),
+            "embedding_model": str(raw.get("embedding_model", "")),
+            "embedding_dimensions": int(raw.get("embedding_dimensions", 0)),
+            "embedding_config_version": str(raw.get("embedding_config_version", "")),
+        }
+
+    def ensure_embedding_compatible(self, expected_spec: dict | None = None) -> dict:
+        """Verify stored collection vectors match the active embedding provider/model/dimensions."""
+        spec = expected_spec or Config.get_embedding_spec()
+        exp_provider = str(spec["embedding_provider"])
+        exp_model = str(spec["embedding_model"])
+        exp_dims = int(spec["embedding_dimensions"])
+        exp_version = str(spec["embedding_config_version"])
+
+        stored = self.get_embedding_metadata()
+        total = self.count()
+
+        if stored:
+            if (
+                stored["embedding_provider"] != exp_provider
+                or stored["embedding_model"] != exp_model
+                or stored["embedding_dimensions"] != exp_dims
+                or stored["embedding_config_version"] != exp_version
+            ):
+                raise ValueError(
+                    f"Embedding index incompatibility for collection '{self.collection_name}': "
+                    f"index uses {stored['embedding_provider']}/{stored['embedding_model']} "
+                    f"({stored['embedding_dimensions']}d, {stored['embedding_config_version']}), "
+                    f"but runtime is configured for {exp_provider}/{exp_model} "
+                    f"({exp_dims}d, {exp_version}). Use a fresh collection/data directory or re-index."
+                )
+            return stored
+
+        if total > 0:
+            # Legacy non-empty collection without explicit embedding metadata (pre-Phase 2 local MiniLM).
+            if exp_provider != "local":
+                raise ValueError(
+                    f"Embedding index incompatibility for collection '{self.collection_name}': "
+                    f"existing non-empty legacy index has no embedding metadata (assumed local), "
+                    f"cannot mix with '{exp_provider}/{exp_model}' ({exp_dims}d). "
+                    f"Use a fresh collection/data directory or re-index."
+                )
+            return {}
+
+        new_meta = {
+            "embedding_provider": exp_provider,
+            "embedding_model": exp_model,
+            "embedding_dimensions": exp_dims,
+            "embedding_config_version": exp_version,
+        }
+        try:
+            self.collection.modify(metadata=new_meta)
+        except Exception:
+            # Collection is empty, so recreate with immutable hnsw:space + embedding metadata
+            self.client.delete_collection(name=self.collection_name)
+            self.collection = self.client.get_or_create_collection(
+                name=self.collection_name,
+                metadata={"hnsw:space": "cosine", **new_meta},
+            )
+        return dict(new_meta)
+
     def upsert_chunks(
         self,
         chunks: list[dict],

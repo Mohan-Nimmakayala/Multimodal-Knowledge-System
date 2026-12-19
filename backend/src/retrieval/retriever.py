@@ -183,17 +183,20 @@ def retrieve_relevant_chunks(
 
     try:
         embedder = embedding_service or EmbeddingService()
-        query_vectors = embedder.embed_texts([clean_question])
-        if not query_vectors:
-            return {
-                "success": False,
-                "question": clean_question,
-                "results": [],
-                "below_threshold_count": 0,
-                "warnings": [],
-                "error": "Failed to generate query embedding.",
-            }
-        query_embedding = query_vectors[0]
+        if hasattr(embedder, "embed_query"):
+            query_embedding = embedder.embed_query(clean_question)
+        else:
+            query_vectors = embedder.embed_texts([clean_question])
+            if not query_vectors:
+                return {
+                    "success": False,
+                    "question": clean_question,
+                    "results": [],
+                    "below_threshold_count": 0,
+                    "warnings": [],
+                    "error": "Failed to generate query embedding.",
+                }
+            query_embedding = query_vectors[0]
     except Exception as exc:
         return {
             "success": False,
@@ -206,6 +209,8 @@ def retrieve_relevant_chunks(
 
     try:
         store = vector_store or VectorStore()
+        if hasattr(embedder, "get_metadata") and hasattr(store, "ensure_embedding_compatible"):
+            store.ensure_embedding_compatible(embedder.get_metadata())
         total_records = store.count()
         if total_records == 0:
             return {

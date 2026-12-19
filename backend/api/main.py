@@ -6,7 +6,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 if str(BACKEND_DIR) not in sys.path:
@@ -31,6 +31,27 @@ async def lifespan(app: FastAPI):
     app.state.startup_status = run_startup_checks(check_inference=False)
     yield
     app.state.runtime_manager.shutdown()
+
+
+def _mount_frontend_spa(app: FastAPI, dist_dir: Path | None = None) -> None:
+    """Serve the built React SPA when FRONTEND_DIST_DIR contains index.html."""
+    target = Path(dist_dir if dist_dir is not None else Config.FRONTEND_DIST_DIR).resolve()
+    index_file = target / "index.html"
+    if not target.is_dir() or not index_file.is_file():
+        return
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def serve_spa(full_path: str):
+        clean_path = full_path.lstrip("/")
+        if clean_path == "api" or clean_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="Not found.")
+
+        if clean_path:
+            candidate = (target / clean_path).resolve()
+            if candidate.is_relative_to(target) and candidate.is_file():
+                return FileResponse(candidate)
+
+        return FileResponse(index_file)
 
 
 def create_app() -> FastAPI:
@@ -77,6 +98,7 @@ def create_app() -> FastAPI:
     app.include_router(documents.router, prefix="/api")
     app.include_router(sources.router, prefix="/api")
     app.include_router(chat.router, prefix="/api")
+    _mount_frontend_spa(app)
     return app
 
 

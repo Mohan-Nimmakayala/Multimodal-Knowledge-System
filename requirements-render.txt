@@ -1,0 +1,14 @@
+# Lightweight runtime dependencies for Render Free (no PyTorch / Sentence-Transformers)
+# Full local ML development continues to use requirements.txt.
+fastapi>=0.115.0
+uvicorn>=0.34.0
+python-multipart>=0.0.20
+python-dotenv>=1.2.4
+pymupdf>=2.2
+python-docx>=1.2.0
+pytesseract>=0.3.13
+Pillow>=13.0.0
+chromadb>=1.5.9
+bm25s>=0.3.17
+requests>=2.34.2
+numpy>=1.26.0

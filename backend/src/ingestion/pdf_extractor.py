@@ -126,9 +126,9 @@ def extract_pdf_text(file_name: str, file_bytes: bytes) -> dict:
                 page_width = float(page.rect.width or 0.0)
                 page_height = float(page.rect.height or 0.0)
 
-                # 1. Detect tables on this page
+                # 1. Detect tables on this page (can be disabled on CPU/RAM-constrained deployments)
                 extracted_tables: list[dict] = []
-                if hasattr(page, "find_tables"):
+                if Config.PDF_TABLE_DETECTION_ENABLED and hasattr(page, "find_tables"):
                     try:
                         table_finder = page.find_tables()
                         for t_idx, tbl in enumerate(getattr(table_finder, "tables", []) or [], start=1):

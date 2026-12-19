@@ -1,14 +1,36 @@
-FROM python:3.12-slim
+# Stage 1: Build React + Vite production frontend
+FROM node:22-alpine AS frontend-build
+
+WORKDIR /frontend
+
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+
+COPY frontend/ ./
+
+ENV VITE_API_BASE_URL=/api
+RUN npm run build
+
+
+# Stage 2: Lightweight Python 3.12 FastAPI backend + Tesseract OCR + compiled React SPA
+# Uses requirements-render.txt (excludes PyTorch / Sentence-Transformers for Render Free 512 MB RAM).
+FROM python:3.12-slim AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     APP_ENV=production \
-    APP_DATA_DIR=/data \
+    APP_PROFILE=community_cloud \
+    DEPLOYMENT_PROFILE=render_free_demo \
+    APP_DATA_DIR=/tmp/mkis-data \
+    FRONTEND_DIST_DIR=/app/frontend/dist \
+    EMBEDDING_PROVIDER=gemini \
+    GEMINI_EMBEDDING_MODEL=gemini-embedding-001 \
+    GEMINI_EMBEDDING_DIMENSIONS=768 \
+    RERANKER_ENABLED=false \
+    PDF_TABLE_DETECTION_ENABLED=false \
     PYTHONPATH=/app/backend \
-    STREAMLIT_SERVER_HEADLESS=true \
-    STREAMLIT_SERVER_PORT=8501 \
-    STREAMLIT_SERVER_ADDRESS=0.0.0.0
+    PORT=10000
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     tesseract-ocr \
@@ -19,20 +41,20 @@ RUN useradd --create-home --shell /bin/bash appuser
 
 WORKDIR /app
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY requirements-render.txt ./
+RUN pip install --no-cache-dir -r requirements-render.txt
 
-COPY frontend/ ./frontend/
 COPY backend/ ./backend/
-COPY .streamlit/ ./.streamlit/
+COPY --from=frontend-build /frontend/dist ./frontend/dist
 
-RUN mkdir -p /data && chown -R appuser:appuser /app /data
+RUN mkdir -p /tmp/mkis-data \
+    && chown -R appuser:appuser /app /tmp/mkis-data
 
 USER appuser
 
-EXPOSE 8501
+EXPOSE 10000
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=5)" || exit 1
+    CMD python -c "import os, urllib.request; p = os.environ.get('PORT', '10000'); urllib.request.urlopen(f'http://127.0.0.1:{p}/api/health', timeout=5)" || exit 1
 
-CMD ["streamlit", "run", "frontend/app.py", "--server.port=8501", "--server.address=0.0.0.0"]
+CMD ["sh", "-c", "exec uvicorn backend.api.main:app --host 0.0.0.0 --port ${PORT:-10000}"]

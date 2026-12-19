@@ -1,16 +1,47 @@
+# Version control and CI
 .git/
+.gitignore
+.github/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+frontend/.env
+frontend/.env.local
+
+# Virtual environments and caches
 .venv/
 venv/
 env/
-.env
+**/__pycache__/
+**/*.py[cod]
+**/*$py.class
 .pytest_cache/
-__pycache__/
-*.py[cod]
+
+# Local runtime data, uploads, indexes, databases, and backups
+data/
+*.bak
+*.db
+*.db-wal
+*.db-shm
 *.tmp
 *.log
-data/
-sample_data/
+
+# Frontend dependencies and local build output (rebuilt in Docker stage 1)
+node_modules/
+frontend/node_modules/
+frontend/dist/
+
+# Development/test/documentation artifacts not needed in runtime image
 tests/
 docs/
+sample_data/
+deployment/
+.streamlit/
+README.md
+
+# OS-generated files
 .DS_Store
 Thumbs.db
+Desktop.ini

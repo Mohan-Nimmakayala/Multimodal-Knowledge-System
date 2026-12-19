@@ -249,3 +249,68 @@ npm run build
 - **Grounded Abstention:** When the active Conversation Library or Workspace Library lacks sufficient supporting evidence, the assistant abstains (`insufficient_evidence`) instead of answering from general pretrained knowledge.
 - **Single-Instance Persistence:** Local JSON manifests, ChromaDB, BM25S, and SQLite assume single-instance persistent storage without multi-tenant RBAC.
 - **Synchronous Chat API:** `/api/chat/ask` returns a synchronous JSON response (no SSE token streaming).
+
+---
+
+## M. Render Free Docker Deployment (Configuration Only — Not Yet Deployed)
+
+The repository includes a production multi-stage Docker configuration ([deployment/Dockerfile](deployment/Dockerfile) and [.dockerignore](.dockerignore)) that builds the React 19 SPA and serves it directly from FastAPI on a single web service.
+
+### Render Service Settings
+- **Repository:** Connect `https://github.com/Mohan-Nimmakayala/Multimodal-Knowledge-System` (`main` branch).
+- **Runtime:** `Docker`
+- **Dockerfile Path:** `deployment/Dockerfile`
+- **Docker Build Context:** `.` (repository root)
+- **Health Check Path:** `/api/health`
+- **Port:** Automatically bound via `uvicorn backend.api.main:app --host 0.0.0.0 --port ${PORT:-10000}` (default `10000`).
+
+### Runtime Profiles: Local Full ML vs Render Free Lightweight Demo
+
+The application defaults to the full local ML profile unless explicitly configured via environment variables:
+
+| Setting | Local Development (Default) | Render Free Lightweight Demo (Opt-In) |
+|---|---|---|
+| `DEPLOYMENT_PROFILE` | `local` | `render_free_demo` |
+| `EMBEDDING_PROVIDER` | `local` (`all-MiniLM-L6-v2`, 384d) | `gemini` (`gemini-embedding-001`, 768d) |
+| `RERANKER_ENABLED` | `true` (`cross-encoder/ms-marco-MiniLM-L6-v2`) | `false` (hybrid RRF only) |
+| `PDF_TABLE_DETECTION_ENABLED` | `true` (`page.find_tables()` layout detection) | `false` (fast text/heading/list/code + OCR fallback) |
+| `APP_PROFILE` | `local` (single persistent library) | `community_cloud` (per-browser isolated `sessions_v2/` cookie) |
+| `APP_DATA_DIR` | `data` | `/tmp/mkis-data` (ephemeral demo storage) |
+
+> **Vector Compatibility:** Local 384d MiniLM vectors and 768d Gemini vectors are **never mixed**. `VectorStore.ensure_embedding_compatible()` persists and validates `embedding_provider`, `embedding_model`, `embedding_dimensions`, and `embedding_config_version` per ChromaDB collection.
+
+### Required & Recommended Environment Variables (Render Free Demo)
+Set these at runtime in Render (**never** commit secrets or bake them into Docker build args):
+- `DEPLOYMENT_PROFILE=render_free_demo`
+- `APP_PROFILE=community_cloud`
+- `APP_ENV=production`
+- `APP_DATA_DIR=/tmp/mkis-data` (explicitly temporary demo storage)
+- `SESSION_COOKIE_SECURE=true` (Render terminates HTTPS at the proxy)
+- `SESSION_COOKIE_SAMESITE=lax`
+- `EMBEDDING_PROVIDER=gemini`
+- `GEMINI_EMBEDDING_MODEL=gemini-embedding-001`
+- `GEMINI_EMBEDDING_DIMENSIONS=768`
+- `RERANKER_ENABLED=false`
+- `PDF_TABLE_DETECTION_ENABLED=false`
+- `GEMINI_API_KEY` and `GEMINI_MODEL=gemini-3.5-flash-lite` (primary LLM + embedding provider; subject to current quota and model availability)
+- `GROQ_API_KEY`, `GROQ_BASE_URL`, `GROQ_TEXT_MODEL`, `GROQ_VISION_MODEL` (secondary text-generation failover)
+- `LLM_PRIMARY_PROVIDER=gemini`, `LLM_FALLBACK_PROVIDER=groq`, `LLM_FAILOVER_ENABLED=true`
+
+> **Dependency Split:** The Docker image installs [`requirements-render.txt`](requirements-render.txt) (excluding PyTorch and Sentence-Transformers) for Render Free compatibility, while local development continues using [`requirements.txt`](requirements.txt) for the full ML stack.
+
+### Temporary Storage, Resource Preflight & Honest Limitations
+- **Ephemeral filesystem:** Render Free has **no persistent disk**. Uploaded documents, conversations, workspaces, ChromaDB vectors, BM25S indexes, and SQLite databases may be wiped on restarts, redeployments, or free-service spin-down.
+- **Measured Docker Resource Preflight (`--memory=512m --cpus=0.1`):**
+  - **Full local ML profile:** `389.8 MiB` idle, `465.1 MiB` after loading `all-MiniLM-L6-v2`, `503.3 MiB` + 120s PDF timeout, and `689.3 MiB` unconstrained with Cross-Encoder (**does not fit** Render Free).
+  - **Lightweight demo profile (`render_free_demo`, `requirements-render.txt`):** `1.23 GB` image (down from `2.98 GB`), `95.6 MiB / 512 MiB (18.67%)` idle, startup in `22.5s`, `106.8 MiB / 512 MiB (20.86%)` peak after TXT (`2.35s`), 1-page PDF (`0.70s`), PNG OCR (`2.13s`), source previews, binary image response, and 1 hybrid RAG chat request (`1.39s`) with `TORCH_LOADED=False` and `ST_LOADED=False`.
+- **Trade-offs & remaining caveats:**
+  - Disabling `PDF_TABLE_DETECTION_ENABLED` skips `pymupdf-layout` table extraction (which otherwise saturates 0.1 vCPU and triggers 120s timeouts on PDFs).
+  - Disabling `RERANKER_ENABLED` removes second-stage Cross-Encoder reranking on the public demo (hybrid RRF + evidence gate remain active).
+  - `gemini-embedding-001` consumes Gemini API embedding quota and exhibits higher baseline cosine similarity for unrelated texts than MiniLM (the evidence gate still abstains properly on out-of-domain queries).
+  - Free-tier spin-down causes ~27s cold starts on inactivity.
+
+### First Deployment Verification Checklist
+1. `GET /api/health` returns HTTP `200` with `"status": "ok"`, `"storage_ready": true`, and provider configured flags.
+2. `GET /` loads the React app and `/assets/*` serves static bundles.
+3. `GET /api/does-not-exist` returns JSON `404` (not `index.html`).
+4. Upload a small TXT file, list it in the library, verify source preview, and send one chat query.

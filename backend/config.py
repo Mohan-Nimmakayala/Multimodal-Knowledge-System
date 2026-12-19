@@ -30,6 +30,12 @@ class Config:
     APP_ENV = os.getenv("APP_ENV", "development").strip().lower() or "development"
     LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").strip().upper() or "INFO"
 
+    FRONTEND_DIST_DIR = Path(
+        os.getenv("FRONTEND_DIST_DIR", str(BASE_DIR / "frontend" / "dist"))
+    )
+    if not FRONTEND_DIST_DIR.is_absolute():
+        FRONTEND_DIST_DIR = BASE_DIR / FRONTEND_DIST_DIR
+
     _raw_data_dir = Path(os.getenv("APP_DATA_DIR", str(BASE_DIR / "data")))
     DATA_DIR = _raw_data_dir if _raw_data_dir.is_absolute() else (BASE_DIR / _raw_data_dir)
     UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", str(DATA_DIR / "uploads")))
@@ -86,6 +92,9 @@ class Config:
     # OCR configuration
     TESSERACT_CMD = os.getenv("TESSERACT_CMD", "").strip()
     OCR_LANGUAGE = os.getenv("OCR_LANGUAGE", "eng").strip() or "eng"
+    PDF_TABLE_DETECTION_ENABLED = (
+        os.getenv("PDF_TABLE_DETECTION_ENABLED", "true").strip().lower() == "true"
+    )
 
     # Text processing and retrieval parameters (implementation defaults, not DPR mandates)
     CHUNK_SIZE = int(os.getenv("CHUNK_SIZE", "180"))
@@ -128,11 +137,29 @@ class Config:
     )
 
     # Embedding model configuration
+    DEPLOYMENT_PROFILE = os.getenv("DEPLOYMENT_PROFILE", "local").strip().lower() or "local"
+    EMBEDDING_PROVIDER = os.getenv("EMBEDDING_PROVIDER", "local").strip().lower() or "local"
     EMBEDDING_MODEL = os.getenv(
         "EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2"
     )
     EMBEDDING_BATCH_SIZE = int(os.getenv("EMBEDDING_BATCH_SIZE", "32"))
     EMBEDDING_DEVICE = os.getenv("EMBEDDING_DEVICE", "auto").strip() or "auto"
+    EMBEDDING_CONFIG_VERSION = os.getenv("EMBEDDING_CONFIG_VERSION", "v1").strip() or "v1"
+
+    # Optional Gemini Embedding API configuration (used when EMBEDDING_PROVIDER=gemini)
+    GEMINI_EMBEDDING_MODEL = (
+        os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001").strip()
+        or "gemini-embedding-001"
+    )
+    GEMINI_EMBEDDING_DIMENSIONS = max(
+        1, int(os.getenv("GEMINI_EMBEDDING_DIMENSIONS", "768"))
+    )
+    GEMINI_EMBEDDING_TIMEOUT_SECONDS = max(
+        1, int(os.getenv("GEMINI_EMBEDDING_TIMEOUT_SECONDS", "30"))
+    )
+    GEMINI_EMBEDDING_BATCH_SIZE = max(
+        1, min(100, int(os.getenv("GEMINI_EMBEDDING_BATCH_SIZE", "50")))
+    )
 
     # Primary & Fallback LLM Provider Configuration (Gemini primary, Groq failover)
     LLM_PROVIDER = os.getenv("LLM_PROVIDER", "auto").strip()
@@ -312,6 +339,24 @@ class Config:
         os.getenv("MULTILINGUAL_MIN_RELEVANCE_SCORE", "0.65")
     )
     OCR_LANGUAGES = os.getenv("OCR_LANGUAGES", OCR_LANGUAGE).strip() or OCR_LANGUAGE
+
+    @classmethod
+    def get_embedding_spec(cls) -> dict:
+        """Return canonical embedding configuration metadata for vector-index compatibility checks."""
+        provider = (cls.EMBEDDING_PROVIDER or "local").strip().lower() or "local"
+        if provider == "gemini":
+            return {
+                "embedding_provider": "gemini",
+                "embedding_model": (cls.GEMINI_EMBEDDING_MODEL or "gemini-embedding-001").strip(),
+                "embedding_dimensions": int(cls.GEMINI_EMBEDDING_DIMENSIONS),
+                "embedding_config_version": (cls.EMBEDDING_CONFIG_VERSION or "v1").strip() or "v1",
+            }
+        return {
+            "embedding_provider": "local",
+            "embedding_model": (cls.EMBEDDING_MODEL or "sentence-transformers/all-MiniLM-L6-v2").strip(),
+            "embedding_dimensions": 384,
+            "embedding_config_version": (cls.EMBEDDING_CONFIG_VERSION or "v1").strip() or "v1",
+        }
 
     @classmethod
     def is_gemini_configured(cls) -> bool:

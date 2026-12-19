@@ -51,6 +51,8 @@ def index_file(
     try:
         embedder = embedding_service or EmbeddingService()
         store = vector_store or VectorStore()
+        if hasattr(embedder, "get_metadata") and hasattr(store, "ensure_embedding_compatible"):
+            store.ensure_embedding_compatible(embedder.get_metadata())
 
         chunks = chunk_content_units(
             content_units=ingestion_result["content_units"],

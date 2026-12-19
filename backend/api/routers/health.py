@@ -14,7 +14,12 @@ def health_check():
     """Return non-sensitive application, storage, and Gemini configuration readiness."""
     profile = (Config.APP_PROFILE or "local").strip().lower() or "local"
     storage_paths = resolve_runtime_storage_paths(profile=profile)
-    storage_ready, _ = check_storage_writable(storage_paths["session_root"])
+    target_dir = (
+        storage_paths["session_root"].parent.parent
+        if profile == "community_cloud"
+        else storage_paths["session_root"]
+    )
+    storage_ready, _ = check_storage_writable(target_dir)
     provider_status = get_provider_status()
 
     payload = {
